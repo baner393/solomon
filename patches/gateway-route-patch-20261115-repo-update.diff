@@ -1,0 +1,154 @@
+diff --git a/gateway/run_inbound.py b/gateway/run_inbound.py
+index 863ba06a22..eff789277e 100644
+--- a/gateway/run_inbound.py
++++ b/gateway/run_inbound.py
+@@ -15,8 +15,10 @@ import dataclasses
+ import json
+ import os
+ import re
++import shutil
+ import time
+ from contextlib import suppress
++from pathlib import Path
+ from gateway.config import Platform
+ from gateway.platforms.base import EphemeralReply
+ from gateway.platforms.event import MessageEvent, MessageType
+@@ -1230,6 +1232,9 @@ class GatewayInboundMixin:
+     # 帮助（@newsolomon/@solomon 都响应；须在 profile 路由之前检查，否则被 @solomon 抢走）
+     _HELP_RE = re.compile(
+         r"^\s*(?:@help|@(?:newsolomon|solomon)\s+(?:帮助|help|命令|菜单))\s*$", re.I)
++    _REPO_REGISTER_RE = re.compile(r"^\s*@登记仓库(?:[ \t]+([^\r\n]+))?(?:\r?\n([\s\S]*))?$")
++    _REPO_UPDATE_RE = re.compile(r"^\s*@更新仓库(?:\s+(.+?))?\s*$", re.I)
++
+     # 清理缓存（清处理中间产物：正式视频 workdir + 临时学习区 + Windows 残留）
+     _CLEAN_RE = re.compile(
+         r"^\s*@newsolomon\s+(?:清理缓存|清缓存)\s*(.*?)\s*$", re.I)
+@@ -1490,6 +1495,8 @@ class GatewayInboundMixin:
+     _HELP_TEXT = (
+         "🤖 Solomon 使用手册\n"
+         "（发 @help 随时查看本手册）\n"
++        "🗂️ @登记仓库 <项目名>：私聊登记项目；不带项目名时显示填写格式\n"
++        "🔄 @更新仓库 <项目名>：更新登记的项目；无项目名时列出项目\n"
+         "\n"
+         "📦 入库\n"
+         "▸ 发链接（最常用）：\n"
+@@ -1624,6 +1631,106 @@ class GatewayInboundMixin:
+         except Exception as exc:  # noqa: BLE001
+             logger.warning("notify to %s failed: %s", target, exc)
+ 
++    async def _hm_deterministic_repo_register(
++        self, event: "MessageEvent", source: "SessionSource"
++    ) -> Optional[str]:
++        """Register a repository from an authorized direct conversation."""
++        text = _strip_feishu_mention((getattr(event, "text", None) or "").strip())
++        match = self._REPO_REGISTER_RE.fullmatch(text)
++        if not match:
++            return None
++        if source.chat_type != "dm" or not source.user_id:
++            return "请在私聊中使用 @登记仓库。"
++
++        usage = (
++            "请按这个格式发送一条消息：\n"
++            "@登记仓库 项目名\n"
++            "知识页：concepts/已有项目说明.md\n"
++            "仓库：/path/to/project\n"
++            "文档：README.md | docs/部署记录.md\n"
++            "GitHub 仓库另加一行「分支：main」。"
++        )
++        project = (match.group(1) or "").strip()
++        if not project:
++            return usage
++        fields = {}
++        docs = []
++        for line in (match.group(2) or "").splitlines():
++            if not line.strip():
++                continue
++            field = re.fullmatch(r"\s*(知识页|主页|仓库|文档|分支)\s*[:：]\s*(\S.*?)\s*", line)
++            if not field:
++                return "登记格式有误，每行请填写一个字段。\n\n" + usage
++            key, value = field.groups()
++            key = "知识页" if key == "主页" else key
++            if key == "文档":
++                entries = [entry.strip() for entry in re.split(r"[|｜]", value)]
++                if not all(entries):
++                    return "「文档」里有空路径，请检查分隔符。"
++                docs.extend(entries)
++            elif key in fields:
++                return f"「{key}」只需要填写一次。"
++            else:
++                fields[key] = value
++        missing = [name for name in ("知识页", "仓库") if name not in fields]
++        if not docs:
++            missing.append("文档")
++        if missing:
++            return "还缺少：" + "、".join(missing) + "。\n\n" + usage
++
++        args = ["repo-register", f"--page={fields['知识页']}", f"--repo={fields['仓库']}"]
++        if "分支" in fields:
++            args.append(f"--branch={fields['分支']}")
++        args.extend(f"--doc={doc}" for doc in docs)
++        args.extend(["--", project])
++        return await self._hm_run_repo_command(args, "登记仓库", timeout=30)
++
++    async def _hm_deterministic_repo_update(
++        self, event: "MessageEvent"
++    ) -> Optional[str]:
++        """Run registered repository updates directly, without model command parsing."""
++
++        text = _strip_feishu_mention((getattr(event, "text", None) or "").strip())
++        match = self._REPO_UPDATE_RE.match(text)
++        if not match:
++            return None
++
++        project = (match.group(1) or "").strip()
++        args = ["repo-update", "--", project] if project else ["repo-update"]
++        return await self._hm_run_repo_command(args, "更新仓库", timeout=600)
++
++    async def _hm_run_repo_command(self, args: list[str], label: str, *, timeout: int) -> str:
++        solomon_bin = (
++            os.environ.get("SOLOMON_BIN")
++            or shutil.which("solomon")
++            or str(Path.home() / ".local/bin/solomon")
++        )
++        cmd = [solomon_bin, *args]
++        proc = None
++        try:
++            proc = await asyncio.create_subprocess_exec(
++                *cmd,
++                stdout=asyncio.subprocess.PIPE,
++                stderr=asyncio.subprocess.PIPE,
++                start_new_session=True,
++            )
++            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
++        except asyncio.TimeoutError:
++            if proc is not None:
++                with suppress(Exception):
++                    proc.kill()
++                    await asyncio.wait_for(proc.communicate(), timeout=5)
++            return f"⚠️ {label}执行超时，请检查 Solomon 日志后重试。"
++        except Exception as exc:  # noqa: BLE001
++            logger.warning("Deterministic Solomon repository command failed to start: %s", exc)
++            return f"⚠️ {label}启动失败：请检查 Solomon 安装。"
++
++        out = stdout.decode("utf-8", errors="replace").strip()
++        err = stderr.decode("utf-8", errors="replace").strip()
++        if proc.returncode != 0:
++            return f"⚠️ {label}失败：{err or out or f'退出码 {proc.returncode}'}"
++        return out or err or f"✅ {label}命令已完成。"
++
+     async def _hm_deterministic_help(self, event: "MessageEvent") -> Optional[str]:
+         """确定性帮助：@newsolomon/@solomon 帮助/命令 → 返回命令清单（静态文本）。"""
+         text = _strip_feishu_mention((getattr(event, "text", None) or "").strip())
+@@ -2042,6 +2149,12 @@ class GatewayInboundMixin:
+             _help_reply = await self._hm_deterministic_help(event)
+             if _help_reply is not None:
+                 return _help_reply
++            _repo_register_reply = await self._hm_deterministic_repo_register(event, source)
++            if _repo_register_reply is not None:
++                return _repo_register_reply
++            _repo_update_reply = await self._hm_deterministic_repo_update(event)
++            if _repo_update_reply is not None:
++                return _repo_update_reply
+             # 确认类回复（确认清理缓存/确认删除）先于 profile_route——有默认 profile
+             # 的渠道裸发确认曾被 profile_route 抢走当对话（2026-10-04 实测）
+             _confirm_reply = await self._hm_deterministic_confirm(event, source)

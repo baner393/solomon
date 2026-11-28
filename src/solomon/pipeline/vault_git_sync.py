@@ -1,87 +1,164 @@
 #!/usr/bin/env python3
-"""vault_git_sync.py — vault 知识库 git 自动同步（solomon 系统内建推送能力）。
+"""Back up the Solomon vault's new and modified files to its Git origin.
 
-vault 本身是 git 仓库且配置了 origin remote 时，把变更自动 commit + push。
-触发点：入库完成 / 笔记删除 / 个人档案写入（fire-and-forget 后台）+ cron 每日兜底。
-
-设计：
-- 通用：不关心远端在哪（GitHub/任意 git remote），vault 有 origin 就推；
-  无 .git / 无 origin / 无变更 → 静默跳过（开源用户无此配置即无感）。
-- 不阻塞主线：调用方以「独立子进程」方式拉起本模块（start_new_session），
-  推送耗时（图片上传）不影响入库返回；本进程失败也不影响入库结果。
-- 防重入：flock（/tmp）；GIT_DIR 等环境污染主动清除（启动环境有 GIT_DIR= 空串）。
-
-用法：
-    python3.14 vault_git_sync.py          # 同步执行（cron / 调用方 Popen 拉起）
-    python3.14 -c "from vault_git_sync import auto_sync; auto_sync()"
+Workspace deletions are left for explicit review. Once committed deliberately,
+they are included when the branch is pushed.
 """
 
 import fcntl
 import os
+from pathlib import Path
+import shlex
 import subprocess
 import sys
 
-from _paths import default_vault  # noqa: E402
+from _paths import default_vault
 
 LOCK = "/tmp/solomon_vault_git_sync.lock"
 
 
+class SyncError(RuntimeError):
+    pass
+
+
 def _git(vault, *args, check=True):
     env = dict(os.environ)
-    for k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):  # 启动环境可能注入空串
-        env.pop(k, None)
-    return subprocess.run(["git", "-C", vault, *args], capture_output=True,
-                          text=True, encoding="utf-8", errors="replace", timeout=300, env=env, check=check)
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+        env.pop(key, None)
+    env.update(GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
+    command = ["git", "-C", str(vault)]
+    ssh_key = env.get("SOLOMON_VAULT_GIT_SSH_KEY")
+    if ssh_key and args[0] in {"ls-remote", "push"}:
+        if not Path(ssh_key).is_file():
+            raise SyncError("找不到知识库的 SSH 部署密钥")
+        command.extend(["-c", "url.git@github.com:.insteadOf=https://github.com/"])
+        env["GIT_SSH_COMMAND"] = shlex.join([
+            "ssh", "-i", ssh_key, "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes",
+            "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=15",
+        ])
+    return subprocess.run(
+        [*command, *args], capture_output=True, text=True, encoding="utf-8",
+        errors="replace", timeout=45 if args[0] == "ls-remote" else 300,
+        env=env, check=check,
+    )
 
 
-def auto_sync() -> bool:
-    """同步 vault 到其 origin。返回是否发生了推送（跳过/失败返回 False）。"""
-    vault = os.environ.get("SOLOMON_VAULT") or default_vault()
-    if not vault or not os.path.isdir(os.path.join(vault, ".git")):
-        return False
-    try:
-        remotes = _git(vault, "remote").stdout.split()
-        if "origin" not in remotes:
-            return False
+def _remote_head(vault, ref):
+    result = _git(vault, "ls-remote", "--refs", "origin", ref)
+    lines = result.stdout.splitlines()
+    if not lines:
+        return ""
+    sha, actual_ref = lines[0].split("\t", 1)
+    if actual_ref != ref or len(lines) != 1:
+        raise SyncError("无法确定远端分支版本")
+    return sha
 
-        lock = open(LOCK, "w")
+
+def _local_head(vault):
+    result = _git(vault, "rev-parse", "--verify", "HEAD", check=False)
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
+def _staged_paths(vault):
+    return _git(vault, "diff", "--cached", "--name-only", "-z", "--").stdout.rstrip("\0")
+
+
+def sync_vault():
+    """Verify origin, commit current additions/edits, and push any pending commits."""
+    location = os.environ.get("SOLOMON_VAULT") or default_vault()
+    if not location:
+        raise SyncError("未配置 SOLOMON_VAULT")
+    vault = Path(location).resolve()
+    if not (vault / ".git").exists():
+        raise SyncError("配置的知识库目录不是 Git 仓库")
+
+    with open(LOCK, "a", encoding="utf-8") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            return False  # 上一次同步还在跑
+        except BlockingIOError as exc:
+            raise SyncError("另一轮知识库备份正在运行，本轮未确认同步") from exc
 
-        _git(vault, "add", "-A")
-        staged = _git(vault, "diff", "--cached", "--numstat").stdout.strip()
-        if not staged:
+        if "origin" not in _git(vault, "remote").stdout.split():
+            raise SyncError("知识库仓库没有配置 origin")
+        branch = _git(vault, "symbolic-ref", "--quiet", "--short", "HEAD", check=False).stdout.strip()
+        if not branch:
+            raise SyncError("知识库仓库没有检出本地分支")
+
+        ref = f"refs/heads/{branch}"
+        remote_head = _remote_head(vault, ref)
+        local_head = _local_head(vault)
+        if remote_head and remote_head != local_head:
+            is_ancestor = _git(
+                vault, "merge-base", "--is-ancestor", remote_head, local_head, check=False,
+            ).returncode == 0
+            if not is_ancestor:
+                raise SyncError("远端已有本地未包含的提交，请先同步分支再备份")
+
+        if _staged_paths(vault):
+            raise SyncError("知识库暂存区已有改动，请先提交或取消暂存后再备份")
+        _git(vault, "add", "--ignore-removal", "--", ".")
+        staged = _staged_paths(vault)
+        if staged:
+            count = len(staged.split("\0"))
+            _git(vault, "commit", "-q", "-m", f"vault 自动同步：{count} 个文件变更")
+
+        head = _local_head(vault)
+        if not head or head == remote_head:
             return False
-        n = len(staged.splitlines())
-        # branch --show-current 不依赖 HEAD 有提交（新仓库首推也能拿到分支名）
-        branch = _git(vault, "branch", "--show-current").stdout.strip() or "master"
-        _git(vault, "commit", "-q", "-m", f"vault 自动同步：{n} 个文件变更")
-        _git(vault, "push", "-q", "origin", branch)
-        print(f"[vault-sync] 推送成功：{n} 个文件 → origin/{branch}", file=sys.stderr)
+
+        _git(vault, "push", "--quiet", "origin", f"HEAD:{ref}")
+        if _remote_head(vault, ref) != head:
+            raise SyncError("推送后未能核实远端版本，请查看远端分支")
+        print(f"[vault-sync] 推送成功：origin/{branch} 已到达 {head[:7]}")
         return True
-    except subprocess.CalledProcessError as e:
-        print(f"[vault-sync] 同步失败（下次触发重试）: {e.stderr[-500:]}", file=sys.stderr)
-        return False
-    except Exception as e:  # noqa: BLE001 同步失败绝不影响调用方（入库/删除）
-        print(f"[vault-sync] 异常: {e}", file=sys.stderr)
+
+
+def _explain_error(exc):
+    if isinstance(exc, subprocess.TimeoutExpired):
+        return "Git 执行超时，下次会重试未推送的提交"
+    if isinstance(exc, subprocess.CalledProcessError):
+        error = (exc.stderr or "").casefold()
+        if any(s in error for s in ("could not read username", "authentication failed",
+                                    "invalid username", "permission denied (publickey)",
+                                    "repository not found", "403")):
+            return "GitHub 认证或授权失败，请检查定时任务使用的登录"
+        if any(s in error for s in ("non-fast-forward", "fetch first", "rejected")):
+            return "远端拒绝推送，请检查分支是否落后或有保护规则"
+        if any(s in error for s in ("could not resolve", "failed to connect", "timed out")):
+            return "GitHub 网络连接失败，下次会重试未推送的提交"
+        return f"Git 执行失败（退出码 {exc.returncode}）"
+    return str(exc) if isinstance(exc, SyncError) else "无法访问知识库或 Git 程序"
+
+
+def auto_sync():
+    """Compatibility wrapper for callers that only need a success boolean."""
+    try:
+        return sync_vault()
+    except (SyncError, subprocess.SubprocessError, OSError) as exc:
+        print(f"[vault-sync] 同步失败：{_explain_error(exc)}", file=sys.stderr)
         return False
 
 
 def spawn_async():
-    """独立子进程拉起自动同步（fire-and-forget：不阻塞调用方、失败不外抛）。
-
-    供入库/删除/档案写入的完成路径调用——推送耗时（图片上传）不拖慢主线。"""
+    """Start an independent backup without blocking ingestion."""
     try:
         subprocess.Popen(
             [sys.executable, os.path.abspath(__file__)],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             start_new_session=True,
         )
-    except Exception:  # noqa: BLE001
+    except OSError:
         pass
 
 
+def main():
+    try:
+        sync_vault()
+        return 0
+    except (SyncError, subprocess.SubprocessError, OSError) as exc:
+        print(f"[vault-sync] 同步失败：{_explain_error(exc)}", file=sys.stderr)
+        return 1
+
+
 if __name__ == "__main__":
-    auto_sync()
+    sys.exit(main())

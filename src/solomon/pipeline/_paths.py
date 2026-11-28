@@ -61,3 +61,6 @@ def default_python() -> str:
 def default_pythonpath() -> str:
     """子进程 PYTHONPATH：优先 SOLOMON_PYTHONPATH env，缺省空（继承）。"""
     return os.environ.get("SOLOMON_PYTHONPATH", "")
+
+KB_INDEX_SKIP_FILES = {"index.md", "log.md", "SCHEMA.md", "README.md"}
+KB_INDEX_SKIP_DIRS = {".obsidian", "assets", ".git"}

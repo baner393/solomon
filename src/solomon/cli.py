@@ -267,6 +267,50 @@ def cmd_clean_cache(args: argparse.Namespace) -> int:
 
 
 # ── 主入口 ─────────────────────────────────────────────────────
+def cmd_repo_register(args: argparse.Namespace) -> int:
+    from solomon.repo_sources import RepoProject, register_project
+
+    project = RepoProject(args.name, args.page, args.repo, args.branch, tuple(args.doc))
+    register_project(config.VAULT, project)
+    print(f"已登记【{project.name}】。可用 @更新仓库 {project.name} 更新知识库。")
+    return 0
+
+
+def cmd_repo_update(args: argparse.Namespace) -> int:
+    from solomon.repo_sources import load_projects, projects_path
+
+    projects = load_projects(config.VAULT)
+    if not args.name:
+        if projects:
+            print("已登记项目：" + "、".join(sorted(projects)))
+            print("用法：@更新仓库 <项目名>")
+        else:
+            print(f"暂无登记项目。请先使用 solomon repo-register（配置：{projects_path(config.VAULT)}）。")
+        return 0
+
+    project = projects.get(args.name)
+    if project is None:
+        matches = [item for name, item in projects.items() if name.casefold() == args.name.casefold()]
+        if len(matches) != 1:
+            print(f"未找到唯一的登记项目【{args.name}】。发 @更新仓库 查看项目列表。", file=sys.stderr)
+            return 2
+        project = matches[0]
+    from solomon.repo_update import update_project
+
+    backend = os.environ.get("SOLOMON_REPO_LLM_BACKEND")
+    previous_backend = os.environ.get("INGEST_LLM_BACKEND")
+    if backend:
+        os.environ["INGEST_LLM_BACKEND"] = backend
+    try:
+        print(update_project(config.VAULT, project))
+    finally:
+        if backend and previous_backend is None:
+            os.environ.pop("INGEST_LLM_BACKEND", None)
+        elif backend:
+            os.environ["INGEST_LLM_BACKEND"] = previous_backend
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="solomon",
@@ -337,6 +381,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_profile.add_argument("action", choices=["sync", "add"], help="sync=同步记忆进档案；add=主动追加一条")
     p_profile.add_argument("text", nargs="?", help="add 时的内容，如：我是XXX，在YYY工作")
     p_profile.set_defaults(fn=cmd_profile)
+
+    p_repo_register = sub.add_parser("repo-register", help="登记项目的原知识页和 Markdown 来源")
+    p_repo_register.add_argument("name", help="项目名称，用于 @更新仓库")
+    p_repo_register.add_argument("--page", required=True, help="现有知识页相对 vault 的路径")
+    p_repo_register.add_argument("--repo", required=True, help="本地项目绝对路径或 GitHub 仓库地址")
+    p_repo_register.add_argument("--branch", help="远程项目使用的分支")
+    p_repo_register.add_argument("--doc", action="append", required=True, help="Markdown 路径，可重复指定")
+    p_repo_register.set_defaults(fn=cmd_repo_register)
+
+    p_repo_update = sub.add_parser("repo-update", help="直接同步项目文档；省略项目名列出已登记项目")
+    p_repo_update.add_argument("name", nargs="?", help="已登记的项目名称")
+    p_repo_update.set_defaults(fn=cmd_repo_update)
 
     p_config = sub.add_parser("config", help="图形配置向导（浏览器界面：LLM/知识库位置/渠道/代理，小白友好）")
     p_config.add_argument("--host", default="127.0.0.1", help="绑定地址（云服务器用 0.0.0.0）")
