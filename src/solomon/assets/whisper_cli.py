@@ -49,7 +49,7 @@ def main():
             continue
 
     print(f"开始转写: {audio_path}")
-    segments, info = model.transcribe(audio_path, beam_size=5, language="zh")
+    segments, info = model.transcribe(audio_path, beam_size=5, language=(None if os.environ.get("SOLOMON_ASR_LANGUAGE", "auto") in ("", "auto") else os.environ["SOLOMON_ASR_LANGUAGE"]))
 
     result = []
     for seg in segments:

@@ -1,0 +1,38 @@
+--- a/infra/plugins/solomon-tools/__init__.py
++++ b/infra/plugins/solomon-tools/__init__.py
+@@ -120,6 +120,17 @@
+             "error": err.decode("utf-8", errors="replace").strip() if proc.returncode else ""}
+ 
+ 
++def validate_peek_input(body):
++    """Reject non-video input before creating a background task."""
++    from urllib.parse import urlsplit
++    host = (urlsplit(body).hostname or "").lower()
++    video_hosts = ("bilibili.com", "b23.tv", "youtube.com", "youtu.be", "douyin.com", "ixigua.com", "bilibili.tv", "vimeo.com", "twitch.tv")
++    if host and not any(host == domain or host.endswith("." + domain) for domain in video_hosts):
++        raise ValueError("临时读取目前仅支持视频；普通网页请先读取正文，暂未创建后台任务。若需正式入库请使用正式入库入口。")
++    if not host and (body.startswith(("/", "./", "../", "~", "--text")) or re.search(r"\.(?:md|txt|pdf|docx?)$", body, re.I)):
++        raise ValueError("临时读取目前仅支持视频URL或视频名称，尚不支持文件或粘贴正文；未创建后台任务。")
++
++
+ async def handle(operation, args, **kwargs):
+     source = session_source()
+     # Use a per-call bridge because tools from different conversations may run concurrently.
+@@ -157,6 +168,8 @@
+         raw = text_arg(args, "input")
+         body, title_arg = routes._parse_ingest_input(raw)
+         body, flags = routes._parse_ingest_flags(body)
++        if operation == "peek":
++            validate_peek_input(body)
+         extra = (["--peek"] if operation == "peek" else []) + flags
+         # Preserve the existing collection suffix behavior for ingestion.
+         match = re.search(r"(?:^|\s)前\s*(\d+)\s*集\s*$", body) if operation == "ingest" else None
+@@ -258,7 +271,7 @@
+     ("repo_update", "用仓库最新说明文档更新项目知识，追加历程。省略项目名仅列出登记项目。", {"project": string("已登记项目名，留空列出项目")}, []),
+     ("remember", "将用户明确要求记住的个人信息写入知识库档案并同步画像。", {"content": string("要记住的事实")}, ["content"]),
+     ("ingest", "正式入库视频、网页、文件或文本。异步启动，返回 task_id，完成前不得宣称成功。", {"input": string("原路由输入，支持 URL、文件、--name 标题、--text 文本、--images、标题：xxx、前N集或全部入库")}, ["input"]),
+-    ("peek", "临时读取资料进入临时学习区，可后续转正。异步启动，返回 task_id。", {"input": string("URL、文件、--name 标题，支持 --fast、--images 和 标题：xxx")}, ["input"]),
++    ("peek", "临时读取视频进入临时学习区，仅支持视频URL或视频名称，不支持普通网页或文件。异步启动，返回 task_id。", {"input": string("视频URL或视频名称，支持 --fast、--images 和 标题：xxx")}, ["input"]),
+     ("promote", "将已处理的临时学习笔记转为正式入库，返回 task_id。", {"title": string("临时区笔记标题")}, ["title"]),
+     ("delete", "删除知识笔记及关联内容。默认只预览，execute=true 仍须通过 Hermes 真实用户审批。", {"titles": string("一个或多个笔记标题，用顿号分隔"), "execute": {"type": "boolean", "description": "默认 false。true 先展示预览并请求用户审批，获批后后台执行"}}, ["titles"]),
+     ("clean", "清理缓存及处理中间产物。默认预览，execute=true 仍须通过 Hermes 用户审批。", {"targets": string("原路由目标，例如 临时、工作目录、残留，省略为全部"), "execute": {"type": "boolean", "description": "默认 false，true 请求真实用户审批后后台执行"}}, []),

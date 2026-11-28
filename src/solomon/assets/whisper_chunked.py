@@ -88,7 +88,7 @@ def main():
     for i, (chunk_path, offset) in enumerate(chunks):
         print(f"转写片段 {i+1}/{len(chunks)} (偏移 {offset/60:.1f}分钟)...", end=" ", flush=True)
         try:
-            segments, info = model.transcribe(chunk_path, beam_size=5, language="zh")
+            segments, info = model.transcribe(chunk_path, beam_size=5, language=(None if os.environ.get("SOLOMON_ASR_LANGUAGE", "auto") in ("", "auto") else os.environ["SOLOMON_ASR_LANGUAGE"]))
             segs = []
             for seg in segments:
                 segs.append({

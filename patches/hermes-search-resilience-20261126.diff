@@ -1,0 +1,76 @@
+--- a/plugins/web/ddgs/provider.py
++++ b/plugins/web/ddgs/provider.py
+@@ -169,6 +169,23 @@
+     return _parse_envelope(raw, proc)
+ 
+ 
++def _search_with_transient_retry(query, limit):
++    """One retry for transport failures; empty results are not a transport failure."""
++    for attempt in range(2):
++        try:
++            return _run_ddgs_search_bounded(query, limit)
++        except _SearchInterrupted:
++            raise
++        except Exception as exc:
++            message = str(exc).lower()
++            transient = isinstance(exc, TimeoutError) or any(marker in message for marker in (
++                "connecterror", "connection refused", "connection reset", "tls handshake", "timed out"))
++            if attempt or not transient:
++                raise
++            logger.warning("DDGS transport failure; retrying once before provider failover")
++            time.sleep(0.5)
++
++
+ class DDGSWebSearchProvider(BaseWebSearchProvider):
+     """DuckDuckGo HTML-scrape search provider (no API key; DDG rate-limits server-side).
+     ddgs errors surface as ``{"success": False, "error": ...}`` rather than raising."""
+@@ -195,7 +212,7 @@
+             return search_fail("ddgs package is not installed — run `pip install ddgs`")
+         try:
+             # max(1, …): defensive cap in case the package ignores its max_results hint.
+-            web_results = _run_ddgs_search_bounded(query, max(1, int(limit)))
++            web_results = _search_with_transient_retry(query, max(1, int(limit)))
+         except TimeoutError:
+             logger.warning("DDGS search timed out after %ds for query: %r", _SEARCH_TIMEOUT_SECS, query)
+             return search_fail(
+--- a/plugins/web/keyless_mcp.py
++++ b/plugins/web/keyless_mcp.py
+@@ -126,7 +126,7 @@
+         payload = payload.strip()
+         if not payload.startswith("{"):
+             return None
+-        data = json.loads(payload)
++        data, _ = json.JSONDecoder().raw_decode(payload)
+         err = data.get("error")
+         if err:
+             raise KeylessMCPError(str(err.get("message") or err))
+@@ -138,7 +138,8 @@
+ 
+     stripped = body.strip()
+     candidates = [stripped] if stripped.startswith("{") else []
+-    candidates += [line[len("data: "):] for line in body.splitlines() if line.startswith("data: ")]
++    import re
++    candidates += re.split(r"(?:^|\r?\n|\\n)data:[ \t]*", body)[1:]
+     for candidate in candidates:
+         try:
+             text = _from_payload(candidate)
+@@ -161,6 +162,8 @@
+         raise KeylessMCPError(f"request failed: {exc}") from exc
+     if response.status_code >= 400:
+         raise KeylessMCPError(f"HTTP {response.status_code}: {response.text[:300]}")
++    if "text/event-stream" in response.headers.get("Content-Type", ""):
++        response.encoding = "utf-8"
+     return _parse_mcp_body(response.text)
+ 
+ 
+@@ -360,7 +363,9 @@
+     vendor differs from *name*."""
+ 
+     def _throttled(result: Dict[str, Any]) -> bool:
+-        return not result.get("success") and _is_rate_limitish(result.get("error", ""))
++        error = str(result.get("error", "")).lower()
++        return not result.get("success") and (_is_rate_limitish(error) or any(
++            marker in error for marker in ("request failed", "unrecognized mcp response shape", "http 500", "http 502", "http 503", "http 504")))
+ 
+     order, vendor, result, exhausted = _walk_ring(name, "search", lambda v: _KEYLESS_SEARCHERS[v](query, limit), _throttled)
+     if not order:

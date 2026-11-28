@@ -17,7 +17,7 @@ classifiers = [
 ]
 
 dependencies = [
-    "yt-dlp>=2024.0.0",
+    "yt-dlp[default]>=2026.11.23",
     "opencv-python-headless>=4.8",
     "numpy>=1.24",
     "jieba>=0.42",
@@ -46,8 +46,8 @@ dev = [
 solomon = "solomon.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/yourname/solomon"
-Documentation = "https://yourname.github.io/solomon/"
+Homepage = "https://github.com/baner393/solomon"
+Documentation = "https://github.com/baner393/solomon/blob/master/DEPLOY.md"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/solomon"]

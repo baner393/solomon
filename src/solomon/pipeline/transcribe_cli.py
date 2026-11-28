@@ -17,7 +17,10 @@ import tempfile
 import time
 import wave
 
-CHUNK_SEC = 300          # 5 分钟/块
+os.environ.setdefault("OMP_NUM_THREADS", "2")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "2")
+
+CHUNK_SEC = 30           # Bound non-streaming model input on shared, small-memory hosts
 DEFAULT_MODEL_DIR = os.path.expanduser(
     "~/models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17")
 _SENT_END = re.compile(r"[。！？!?；;]")
@@ -37,7 +40,11 @@ def _probe_duration(path):
 def _iter_chunks(audio, chunk_sec=CHUNK_SEC):
     """yield (offset_sec, path)。短音频整段；长音频 ffmpeg 切块（控内存峰值）。"""
     total = _probe_duration(audio)
-    if total <= chunk_sec * 1.5:
+    if total <= 0:
+        raise RuntimeError("无法确定音频时长，拒绝将整段未知长度音频载入模型")
+    if chunk_sec <= 0:
+        raise ValueError("chunk_sec must be positive")
+    if total <= chunk_sec:
         yield 0.0, audio
         return
     tmpdir = tempfile.mkdtemp(prefix="svchunk_", dir=os.environ.get("TMPDIR") or "/tmp")
@@ -46,11 +53,12 @@ def _iter_chunks(audio, chunk_sec=CHUNK_SEC):
         for i in range(n):
             off = i * chunk_sec
             piece = os.path.join(tmpdir, "seg_%03d.wav" % i)
-            subprocess.run(
-                ["ffmpeg", "-y", "-ss", str(off), "-i", audio, "-t", str(chunk_sec),
-                 "-ar", "16000", "-ac", "1", piece], capture_output=True)
-            if not os.path.exists(piece) or os.path.getsize(piece) < 1024:
-                continue
+            result = subprocess.run(
+                ["ffmpeg", "-v", "error", "-y", "-ss", str(off), "-i", audio, "-t", str(chunk_sec),
+                 "-threads", "2", "-ar", "16000", "-ac", "1", piece],
+                capture_output=True, timeout=120)
+            if result.returncode != 0 or not os.path.exists(piece) or os.path.getsize(piece) < 1024:
+                raise RuntimeError(f"音频分块提取失败：第{i + 1}块（{off}s）")
             yield off, piece
             os.remove(piece)
     finally:
@@ -65,7 +73,7 @@ def _iter_chunks(audio, chunk_sec=CHUNK_SEC):
             pass
 
 
-def load_sherpa(model_dir=None, num_threads=4):
+def load_sherpa(model_dir=None, num_threads=2):
     import sherpa_onnx
     md = model_dir or os.environ.get("SHERPA_SENSEVOICE_DIR") or DEFAULT_MODEL_DIR
     model = os.path.join(md, "model.int8.onnx")
@@ -110,6 +118,7 @@ def sherpa_transcribe(rec, audio, prog):
         segs.extend({"start": round(st + off, 3), "end": round(en + off, 3), "text": t.strip()}
                     for st, en, t in _words_to_segments(words) if t.strip())
         prog(i, len(segs))
+        del s, arr, words  # Release stream buffers before decoding the next chunk.
     return segs
 
 
@@ -123,7 +132,7 @@ def load_batched(device):
 
 def _fw_one(pipe, path, lang):
     segments, _info = pipe.transcribe(path, batch_size=8,
-                                      language=(lang if lang in ("zh", "en") else None))
+                                      language=lang)
     return [(s.start, s.end, s.text.strip()) for s in segments if s.text.strip()]
 
 
@@ -138,54 +147,8 @@ def fw_transcribe(pipe, audio, lang, prog):
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("audio")
-    ap.add_argument("out")
-    ap.add_argument("--lang", default="auto", choices=["auto", "zh", "en"])
-    ap.add_argument("--engine", default="auto", choices=["auto", "sherpa", "batched"])
-    ap.add_argument("--device", default="cuda",
-                    help="batched 引擎的设备（sherpa 恒为 CPU int8）")
-    ap.add_argument("--threads", type=int, default=4)
-    args = ap.parse_args()
-
-    order = ["batched"] if (args.engine == "batched" or args.lang == "en") else ["sherpa"]
-    if args.engine == "auto":
-        order = ["sherpa"]  # 主引擎：CPU 稳定 + 最快；batched 仅显式选择
-    if args.engine == "batched" and args.lang != "en":
-        order = ["sherpa", "batched"] if args.engine == "auto" else ["batched"]
-
-    def prog(name):
-        return lambda i, n: print(f"[transcribe] {name} 块{i}（累计 {n} 段）", flush=True)
-
-    errors = []
-    for eng in order:
-        t0 = time.time()
-        try:
-            if eng == "sherpa":
-                rec = load_sherpa(num_threads=args.threads)
-                print(f"[transcribe] sherpa 加载 {time.time() - t0:.1f}s", flush=True)
-                t1 = time.time()
-                segs = sherpa_transcribe(rec, args.audio, prog("sherpa"))
-            else:
-                pipe = load_batched(args.device)
-                print(f"[transcribe] batched 加载 {time.time() - t0:.1f}s", flush=True)
-                t1 = time.time()
-                segs = fw_transcribe(pipe, args.audio, args.lang, prog("batched"))
-            dt = time.time() - t1
-            if not segs:
-                raise RuntimeError("转写结果为空")
-            dur = segs[-1]["end"]
-            with open(args.out, "w", encoding="utf-8") as f:
-                json.dump(segs, f, ensure_ascii=False)
-            speed = f"{dur / dt:.1f}x" if dt > 0 else "?"
-            print(f"[transcribe] {eng} 完成: {len(segs)} 段 / {dur:.0f}s 音频 / "
-                  f"{dt:.1f}s 转写（{speed} 实时）→ {args.out}", flush=True)
-            return 0
-        except Exception as e:
-            errors.append(f"{eng}: {e}")
-            print(f"[transcribe] {eng} 失败: {e}", flush=True)
-    print("[transcribe] 全部引擎失败: " + " | ".join(errors), file=sys.stderr, flush=True)
-    return 1
+    from transcription_runner import main as run_transcription
+    return run_transcription()
 
 
 if __name__ == "__main__":

@@ -60,6 +60,7 @@ TEMP_ROOT = default_temp_root()
 TEMPLATE_DIR = default_templates()
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+os.environ.setdefault("INGEST_LLM_BACKEND", "hermes-codex")
 import llm_client  # noqa: E402  # preflight 引用 llm_client._endpoints()，必须绑定模块名
 from llm_client import llm_json, llm_chat, vision_batch  # noqa: E402
 import postprocess  # noqa: E402
@@ -158,20 +159,33 @@ def preflight(kind):
         ok(f"vault 可写: {VAULT}")
     else:
         bad(f"vault 不存在或不可写: {VAULT}")
-    # LLM 端点：探配置的端点（LLM_BASE_URL/SENSENOVA_BASE_URL），未配置回落本地代理端口
-    ep_hit = None
-    for ep in llm_client._endpoints():
-        pr = urlparse(ep)
-        if _tcp_ok(pr.port or (443 if pr.scheme == "https" else 80), pr.hostname or "127.0.0.1"):
-            ep_hit = ep
-            break
-    if ep_hit:
-        _env_url = (os.environ.get("LLM_BASE_URL") or os.environ.get("SENSENOVA_BASE_URL") or "").strip()
-        ok(f"LLM 端点可达: {ep_hit}" + ("" if _env_url else "（默认本地代理；云端请配 LLM_BASE_URL）"))
+    if os.environ.get("INGEST_LLM_BACKEND") == "hermes-codex":
+        worker = os.path.join(os.path.dirname(__file__), "hermes_codex_worker.py")
+        hermes_python = os.path.expanduser("~/.local/share/pipx/venvs/hermes-agent/bin/python")
+        if os.path.isfile(worker) and os.path.isfile(hermes_python):
+            ok("LLM 后端: Hermes solomon 的 Codex 登录（实际访问在调用时验证）")
+        else:
+            bad("Hermes Codex 适配器或 Python 不存在")
     else:
-        bad(f"LLM 端点不可达（{' / '.join(llm_client._endpoints())}）— LLM 生成会失败")
-
+        # LLM 端点：探配置的端点（LLM_BASE_URL/SENSENOVA_BASE_URL），未配置回落本地代理端口
+        ep_hit = None
+        for ep in llm_client._endpoints():
+            pr = urlparse(ep)
+            if _tcp_ok(pr.port or (443 if pr.scheme == "https" else 80), pr.hostname or "127.0.0.1"):
+                ep_hit = ep
+                break
+        if ep_hit:
+            _env_url = (os.environ.get("LLM_BASE_URL") or os.environ.get("SENSENOVA_BASE_URL") or "").strip()
+            ok(f"LLM 端点可达: {ep_hit}" + ("" if _env_url else "（默认本地代理；云端请配 LLM_BASE_URL）"))
+        else:
+            bad(f"LLM 端点不可达（{' / '.join(llm_client._endpoints())}）— LLM 生成会失败")
     if kind == "video":
+        from ytdlp_runtime import downloader_prefix, javascript_runtime
+        try:
+            js_runtime = javascript_runtime()
+            ok(f"YouTube JS运行时: {js_runtime.split(':', 1)[0]}（EJS依赖在实际调用前校验）")
+        except RuntimeError as exc:
+            log(f"  ⚠ {exc}（仅影响YouTube）")
         for tool in ("yt-dlp", "ffmpeg", "ffprobe", "curl"):
             if shutil.which(tool):
                 ok(f"{tool} 可用")
@@ -753,17 +767,47 @@ def fetch_bilibili_parts(url):
     return None
 
 
+def _douyin_ytdlp_args(url):
+    """Apply Douyin-specific network and optional browser-session configuration."""
+    from urllib.parse import urlsplit
+    from pathlib import Path
+    host = (urlsplit(url).hostname or "").lower()
+    if host != "douyin.com" and not host.endswith(".douyin.com"):
+        return []
+    plugin_root = Path(__file__).resolve().parent / "ytdlp_plugins"
+    args = ["--proxy", "", "--plugin-dirs", str(plugin_root)]
+    cookie_file = os.environ.get("DOUYIN_COOKIES_FILE", "").strip()
+    browser = os.environ.get("DOUYIN_COOKIES_FROM_BROWSER", "").strip()
+    if cookie_file:
+        path = Path(cookie_file).expanduser()
+        if not path.is_file():
+            raise RuntimeError("DOUYIN_COOKIES_FILE 指向的 Cookie 文件不存在")
+        args.extend(["--cookies", str(path)])
+    elif browser:
+        args.extend(["--cookies-from-browser", browser])
+    else:
+        cache_root = Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache")))
+        saved_session = cache_root / "solomon-private" / "douyin.cookies.txt"
+        if saved_session.is_file():
+            args.extend(["--cookies", str(saved_session)])
+    return args
+
+
 def _run_ytdlp(cmd_args, url, timeout, retry_extra=None):
     """yt-dlp 调用；YouTube 反爬（page needs to be reloaded）时自动用 mweb 客户端重试。
 
     retry_extra: 重试时追加的参数（如下载时的格式覆盖；mweb 下 bv* 流需 PO Token，
     只有 format 18 渐进式 mp4 可直接下）。
     """
-    code, out = run(cmd_args + [url], timeout=timeout)
-    if code != 0 and ("youtube.com" in url or "youtu.be" in url):
+    from ytdlp_runtime import is_youtube, youtube_command
+    if is_youtube(url):
+        cmd_args = youtube_command(cmd_args)
+    yt_env = {"PYTHONPATH": "", "PYTHONNOUSERSITE": "1"} if is_youtube(url) else None
+    code, out = run(cmd_args + _douyin_ytdlp_args(url) + [url], timeout=timeout, env_extra=yt_env)
+    if code != 0 and is_youtube(url):
         log("yt-dlp 默认客户端被 YouTube 拦截，用 mweb 客户端重试…")
         code, out = run(cmd_args + ["--extractor-args", "youtube:player_client=mweb"]
-                        + (retry_extra or []) + [url], timeout=timeout)
+                        + (retry_extra or []) + [url], timeout=timeout, env_extra=yt_env)
     return code, out
 
 
@@ -883,7 +927,13 @@ def download_video(url, workdir):
     code, out = _run_ytdlp(cmd, url, timeout=3600,
                            retry_extra=["-f", "18/best[ext=mp4]/b"])
     # 找到实际下载的视频文件（可能是 video.mp4 或 video.webm 等）
-    cands = [f for f in os.listdir(workdir) if f.startswith("video.") and not f.endswith(".jpg")]
+    # Only completed media files: thumbnails (.webp/.png) and partial downloads
+    # must never be renamed over video.mp4. Prefer the expected merged file.
+    cands = sorted(
+        (f for f in os.listdir(workdir)
+         if re.fullmatch(r"video\.(?:mp4|webm|mkv|mov|m4v|flv|ts)", f, re.I)),
+        key=lambda f: (f != "video.mp4", f),
+    )
     if cands:
         src = os.path.join(workdir, cands[0])
         if src != video_path:
@@ -996,6 +1046,22 @@ def parse_srt_vtt(path):
     return subs
 
 
+def _run_transcriber(cmd, timeout):
+    """Admit ASR jobs using live memory/CPU limits before starting the model."""
+    if os.name != "posix":
+        return run(cmd, timeout=timeout)
+    scheduler = os.path.join(os.path.dirname(os.path.abspath(__file__)), "asr_scheduler.py")
+    cpu_cost = 4 if any("whisper" in str(part) for part in cmd[:3]) else 2
+    model_name = os.environ.get("SOLOMON_WHISPER_MODEL", "small")
+    memory_mb = {"tiny": 700, "base": 900, "small": 1400, "medium": 2600}.get(model_name, 4000)
+    wrapped = [sys.executable, scheduler, "--memory-mb", str(memory_mb), "--wait-timeout", str(min(timeout, 1800)),
+               "--cpu-cost", str(cpu_cost)]
+    if _PROGRESS_FILE:
+        wrapped.extend(["--progress-file", _PROGRESS_FILE])
+    log("转写资源调度：根据可用内存和CPU决定启动或排队…")
+    return run(wrapped + ["--"] + list(cmd), timeout=timeout)
+
+
 def get_subtitles(url, workdir, video_path):
     """字幕三级降级：①平台CC/AI字幕 → ②Whisper → ③纯视觉。返回字幕 JSON 路径或 None。
 
@@ -1003,6 +1069,7 @@ def get_subtitles(url, workdir, video_path):
     传非法值曾导致 yt-dlp 直接报错、字幕获取 100% 失败全部掉进 Whisper）。
     环境变量 BILI_COOKIE（SESSDATA 等完整 Cookie 串）可解锁需登录态的 AI 字幕。
     """
+    from transcript_quality import assess, check_file
     # ① 平台字幕
     subs_path = os.path.join(workdir, "subtitles.json")
     cmd = ["yt-dlp", "--write-subs", "--sub-langs", "zh-Hans,zh-CN,zh,en,ai-zh",
@@ -1020,7 +1087,7 @@ def get_subtitles(url, workdir, video_path):
                  f.lower().rsplit(".", 1)[-1] in ("srt", "vtt", "json3")]
     if sub_files:
         subs = parse_srt_vtt(os.path.join(workdir, sorted(sub_files)[0]))
-        if subs:
+        if subs and assess(subs)["ok"]:
             with open(subs_path, "w", encoding="utf-8") as f:
                 json.dump(subs, f, ensure_ascii=False)
             log(f"① 平台字幕获取成功: {len(subs)} 段 → {subs_path}")
@@ -1032,46 +1099,19 @@ def get_subtitles(url, workdir, video_path):
     #    长音频无需预切分（vad 按段处理）；失败再回退旧 whisper_cli/whisper_chunked 兜底
     wav = os.path.join(workdir, "audio.wav")
     transcribe_cli = os.path.join(os.path.dirname(os.path.abspath(__file__)), "transcribe_cli.py")
-    if os.path.exists(transcribe_cli):
+    if os.path.exists(transcribe_cli) and (not os.path.isfile(wav) or os.path.getsize(wav) <= 44):
+        log("提取 16kHz 单声道音频，供新引擎转写…")
+        run(["ffmpeg", "-y", "-i", video_path, "-ar", "16000", "-ac", "1", wav], timeout=600)
+    if os.path.exists(transcribe_cli) and os.path.isfile(wav) and os.path.getsize(wav) > 44:
         code, dur_out = run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
                              "-of", "default=noprint_wrappers=1:nokey=1", video_path], timeout=60)
         log(f"音频提取完成（{float(dur_out.strip() or 0) / 60:.0f} 分钟），新引擎转写中…")
-        code, out = run([PYTHON, transcribe_cli, wav, subs_path, "--lang", "auto"], timeout=7200)
-        if code == 0 and os.path.exists(subs_path):
+        code, out = _run_transcriber([PYTHON, transcribe_cli, wav, subs_path, "--lang", os.environ.get("SOLOMON_ASR_LANGUAGE", "auto")], timeout=7200)
+        if code == 0 and os.path.exists(subs_path) and check_file(subs_path)["ok"]:
             log(f"② 转写完成（新引擎）: {subs_path}")
             return subs_path
-        log(f"⚠️ 新引擎转写失败，回退旧 Whisper: {out[-200:]}")
-    # ②c 旧 Whisper 兜底（whisper_cli / 长音频 whisper_chunked）
-    log("无平台字幕，转 Whisper 转写…")
-    run(["ffmpeg", "-y", "-i", video_path, "-ar", "16000", "-ac", "1", wav], timeout=600)
-    if not os.path.exists(wav):
-        log("⚠️ 音频提取失败，尝试纯视觉模式")
-        open(os.path.join(workdir, ".subs_none"), "w").close()
-        return None
-    whisper = os.path.join(SKILL_ASSETS, "whisper_cli.py")
-    # 长音频（>25min）用分段转写（whisper_chunked：30min 切片逐段转写合并，防超时/VRAM 爆）
-    code, dur_out = run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                         "-of", "default=noprint_wrappers=1:nokey=1", video_path],
-                        timeout=60)
-    try:
-        dur = float(dur_out.strip())
-    except ValueError:
-        dur = 0
-    if dur > 1500:
-        chunked = os.path.join(SKILL_ASSETS.rstrip("/"), "whisper_chunked.py")
-        if os.path.exists(chunked):
-            log(f"长音频（{dur/60:.0f} 分钟）→ 分段转写 whisper_chunked")
-            code, out = run([PYTHON, "-u", chunked, wav, subs_path], timeout=7200)
-        else:
-            code, out = run([PYTHON, whisper, wav, subs_path], timeout=3600)
-    else:
-        code, out = run([PYTHON, whisper, wav, subs_path], timeout=3600)
-    if code == 0 and os.path.exists(subs_path):
-        log(f"② Whisper 转写完成: {subs_path}")
-        return subs_path
-    log("⚠️ Whisper 失败，尝试纯视觉模式")
-    open(os.path.join(workdir, ".subs_none"), "w").close()
-    return None
+        raise RuntimeError(f"多语言转写未通过验收，停止笔记生成，保留音频和断点: {out[-500:]}")
+    raise RuntimeError("缺少统一转写入口transcribe_cli.py，请修复安装")
 
 
 def extract_keyframes(video_path, workdir):
@@ -1327,9 +1367,9 @@ def layer_ratio_block(video_type):
 
 
 # 英文视频→中文笔记的翻译指南（对齐 worker-notewriter 翻译策略表，压缩版）
-TRANSLATION_GUIDE = """翻译规则（英文视频→中文笔记）：
+TRANSLATION_GUIDE = """翻译规则（外语视频，包括俄语→中文笔记）：
 - 课程介绍/方法讲解/解题步骤：完整翻译为中文，符合中文表达习惯，不做字面直译
-- 专业术语：保留英文+中文注释，首次出现写「中文（English）」，如：批判性思维（Critical Thinking）
+- 专业术语：首次出现写「中文（原文术语）」，原文可能为俄语或英语；不要臆造英文原词。
 - 工具/软件名（Claude Code、VS Code 等）、编程语言、框架、命令行、代码：保留英文不翻译
 - 笔记标题和全部正文必须用中文"""
 
@@ -1508,7 +1548,7 @@ def llm_generate_notes(workdir, video_title, transcription_path, vision_path, kf
     translation_block = ""
     if is_english_video(video_title, url) or is_english_content(sample_head):
         translation_block = TRANSLATION_GUIDE + "\n"
-        log("检测到英文视频 → 笔记按翻译指南用中文写")
+        log("外语视频内容 → 笔记按翻译指南用中文写")
     # 关键帧清单（真实文件名 + 帧描述）
     manifest = build_frame_manifest(kf_dir, vision_path)
     template_block = ""
@@ -1807,8 +1847,7 @@ def llm_generate_five_layer(notes_path, video_title, kf_dir, vision_path, raw_re
                 max_tokens=12000 if is_doc else 8192, timeout=480,
             ) or {}
         except Exception as e:
-            log(f"⚠️ 五层提炼失败（{part_label}）: {e}")
-            return {}
+            raise RuntimeError(f"五层提炼失败（{part_label}），已停止入库以避免生成不完整结果: {e}") from e
 
     if len(chunks) == 1:
         obj = _gen_one(chunks[0], "全文")
@@ -1817,9 +1856,38 @@ def llm_generate_five_layer(notes_path, video_title, kf_dir, vision_path, raw_re
     else:
         # 分块多轮：逐块提炼，合并各块结果
         objs = []
+        checkpoint_dir = os.environ.get("SOLOMON_INGEST_CHECKPOINT_DIR", "").strip()
+        if checkpoint_dir:
+            import hashlib
+            os.makedirs(checkpoint_dir, mode=0o700, exist_ok=True)
+            context = json.dumps(["five-layer-v1", video_title, source_kind, video_type,
+                                  schema, frame_block, sig_block, raw_rel],
+                                 ensure_ascii=False, sort_keys=True)
         for i, chunk in enumerate(chunks, 1):
-            log(f"五层提炼 第 {i}/{len(chunks)} 块（{len(chunk)} 字）…")
-            objs.append(_gen_one(chunk, f"第 {i}/{len(chunks)} 部分"))
+            checkpoint = None
+            if checkpoint_dir:
+                digest = hashlib.sha256((context + chunk).encode("utf-8")).hexdigest()
+                checkpoint = os.path.join(checkpoint_dir, digest + ".json")
+            if checkpoint and os.path.isfile(checkpoint):
+                with open(checkpoint, encoding="utf-8") as f:
+                    obj = json.load(f)
+                if not isinstance(obj, dict) or not obj:
+                    raise RuntimeError(f"断点内容无效: {checkpoint}")
+                log(f"五层提炼 第 {i}/{len(chunks)} 块：使用已完成断点")
+            else:
+                log(f"五层提炼 第 {i}/{len(chunks)} 块（{len(chunk)} 字）…")
+                obj = _gen_one(chunk, f"第 {i}/{len(chunks)} 部分")
+                if checkpoint:
+                    import tempfile
+                    fd, tmp = tempfile.mkstemp(prefix=".chunk-", dir=checkpoint_dir)
+                    try:
+                        with os.fdopen(fd, "w", encoding="utf-8") as f:
+                            json.dump(obj, f, ensure_ascii=False)
+                        os.replace(tmp, checkpoint)
+                    finally:
+                        if os.path.exists(tmp):
+                            os.unlink(tmp)
+            objs.append(obj)
         objs = [o for o in objs if o]
         if not objs:
             return None, []
@@ -1973,17 +2041,27 @@ def _ingest_video_single(url, video_title, workdir, force=False, duration=0,
     if not video_path:
         video_path, _cover = download_video(url, workdir)
 
-    # ② 字幕（.subs_none 标记 = 上次已确认无字幕，避免每次重跑 Whisper）
+    from transcript_quality import check_file
     subs_path = os.path.join(workdir, "subtitles.json")
     subs_none = os.path.join(workdir, ".subs_none")
-    if not force and os.path.exists(subs_path):
+    if not force and os.path.exists(subs_path) and check_file(subs_path, duration)["ok"]:
         subs = subs_path
-        log("⏭️ 跳过字幕（subtitles.json 已存在）")
-    elif not force and os.path.exists(subs_none):
-        subs = None
-        log("⏭️ 跳过字幕（已知无字幕，纯视觉模式）")
+        log("字幕质量检查通过，复用已有转写")
     else:
+        if os.path.exists(subs_path) or os.path.exists(subs_none):
+            import uuid
+            backup = os.path.join(workdir, "transcription-invalid-" + uuid.uuid4().hex[:12])
+            os.makedirs(backup, exist_ok=True)
+            candidates = ["subtitles.json", ".subs_none", "transcription.json", "audio_signals.json", "alignment.json"]
+            candidates += [f for f in os.listdir(workdir) if f.endswith(("_notes.md", "_raw.md"))]
+            for filename in candidates:
+                src = os.path.join(workdir, filename)
+                if os.path.isfile(src):
+                    shutil.move(src, os.path.join(backup, filename))
+            log(f"旧字幕及相关产物已备份: {backup}")
         subs = get_subtitles(url, workdir, video_path)
+    if not subs or not check_file(subs, duration)["ok"]:
+        raise RuntimeError("缺少有效字幕，已停止生成学习笔记")
 
     # ②b 音频信号检测（💡/🔥 重点标记；无字幕则跳过，失败不影响主线）
     signals_path = detect_audio_signals(workdir, subs, video_title)
@@ -2483,6 +2561,9 @@ def ingest_document(filepath, title=None, category="concept", web_url=None):
     with open(raw_path, "w", encoding="utf-8") as f:
         f.write(f"---\nsource_url: {web_url or 'local'}\ningested: {today}\n---\n\n{content}")
     log(f"raw 原文: {raw_path}")
+    from kb_index import index_file
+    index_file(raw_path)
+    log("raw 原文已加入全文索引")
     # 2. wiki 页：raw 足够长 → LLM 五层提炼生成正式知识页（替代占位空壳）
     #    视频侧同款：raw 原文作为笔记输入；网页图片目录作为关键帧目录（有图则 L2/L3 配图）
     cat_dir = os.path.join(VAULT, "concepts" if category == "concept" else "entities")
@@ -2508,28 +2589,7 @@ def ingest_document(filepath, title=None, category="concept", web_url=None):
             except OSError:
                 pass
         except Exception as exc:
-            log(f"⚠️ 文档五层提炼失败，回落占位页: {exc}")
-            wiki_path = os.path.join(cat_dir, f"{topic}.md")
-            os.makedirs(cat_dir, exist_ok=True)
-            if not os.path.exists(wiki_path):
-                with open(wiki_path, "w", encoding="utf-8") as f:
-                    f.write(f"""---
-title: {doc_title}
-created: {today}
-updated: {today}
-type: {category}
-tags: []
-sources: [raw/articles/{os.path.basename(raw_path)}]
----
-
-# {doc_title}
-
-（由 ingest.py 自动创建，内容待 LLM 提炼补充）
-
-## 来源
-
-- raw/articles/{os.path.basename(raw_path)}
-""")
+            raise RuntimeError(f"文档五层提炼失败，原文已保留，未生成知识页: {exc}") from exc
     elif not os.path.exists(wiki_path) and not es:
         # 短文本（≤800字）：直接建页（原文摘录），跳过 LLM 提炼（不值得）
         with open(wiki_path, "w", encoding="utf-8") as f:
