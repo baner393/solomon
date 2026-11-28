@@ -21,6 +21,8 @@ solomon ask "RAG 是什么"         # 知识库问答
 > 要机器人 → 走 [DEPLOY.md](DEPLOY.md)（含 WSL 安装指引），或把
 > [docs/DEPLOY-WITH-AGENT.md](docs/DEPLOY-WITH-AGENT.md) 喂给任意 coding agent 全自动部署。
 
+当前实现、验证范围和部署限制见 [项目状态](docs/PROJECT-STATUS.md)；详细演进见 [变更记录](docs/CHANGELOG.md)。
+
 ## 为什么是它
 
 - **确定性**：所有步骤是脚本管线（`ingest.py`），不是 agent 自由发挥——可断点续跑、可重放、可回退
@@ -67,7 +69,8 @@ solomon ask "RAG 是什么"         # 知识库问答
 
 ### 🧠 学习与记忆
 
-- **学习路线自动沉淀**：`memories/roadmaps/<线>.md` 多路线分文件，概念问答后自动归入对应路线（cron 每日增量 + MEMORY.md 指针 + SOUL 协议三层防遗忘）
+- **可执行学习模式**：程序管理模式恢复、知识库优先查询和关键节点保存；当前摘要与历史分离，区分已讨论、待巩固和已验证掌握，每日沉淀兜底。
+- **来源标注**：直接依据、跨领域技术迁移和通用补充分开说明，工具回执与来源集中到正文后的引用区域。
 - **个人档案自增长**：`entities/用户档案.md`，三入口自动收录/主动追加
 - **vault 自动备份**：数据一变事件驱动推 GitHub 私有仓 + 每日兜底
 - 删除/去重/清理全走确定性脚本（禁手拼 rm），可 dry-run 预览
@@ -129,6 +132,35 @@ solomon ask "RAG 是什么"
 | `solomon index update` | 重建 FTS5 索引（入库后查询 0 命中时用） |
 | `solomon verify` | 校验知识库链接/断链 |
 
+### 从项目仓库更新知识库
+
+接入 Hermes 网关后，可在私聊直接发送 `@登记仓库` 查看模板。填写项目名和各字段后，作为一条消息发送。
+
+```text
+@登记仓库 我的项目
+知识页：entities/我的项目.md
+仓库：/path/to/my-project
+文档：README.md | docs/部署记录.md
+```
+
+「知识页」填写相对于知识库的已有页面路径。「文档」可以用 `|` 分隔，也可以分多行填写 `文档：...`。GitHub 来源的「仓库」填写地址，并加一行 `分支：main`。收到登记成功回复后，发送 `@更新仓库 我的项目`。
+
+也可以在终端登记。填写已有项目说明在知识库中的相对路径，并重复使用 `--doc` 选定需要跟踪的 Markdown。
+
+```bash
+solomon repo-register 我的项目 --page 'entities/我的项目.md' \
+  --repo /path/to/my-project --doc README.md --doc docs/部署记录.md
+solomon repo-update 我的项目
+```
+
+本地来源读取当前保存的文档，包括未提交的改动。GitHub 来源使用 `--repo https://github.com/owner/repo.git --branch main`，每次读取该分支的最新提交。
+
+安装包含仓库更新的 Hermes 路由补丁后，也可发送 `@更新仓库 我的项目`。第一次对照原有手写说明，随后仅处理变化的来源。每个有实质进展的里程碑单独写一篇历程，并在原页增加链接。已证实的变化可更新主页中的「当前说明（仓库同步）」区。
+
+配置保存在 vault 的 `.kb/repo-projects.json`。也可设置 `SOLOMON_PROJECTS_FILE` 指定配置文件。命令与将来的定时任务可共用 `solomon repo-update <项目名>`。
+
+仓库更新可通过 `SOLOMON_REPO_LLM_BACKEND` 单独选用模型后端。使用本机已有的 Hermes Codex 适配器时，将其设为 `hermes-codex`。
+
 ## 知识库结构
 
 ```
@@ -170,3 +202,12 @@ vault/
 ## License
 
 MIT
+
+### 普通对话工具与执行回执
+
+完成原生工具插件部署后，可以直接说“更新 Solomon 的项目资料”“这个链接先临时读取”或“看看有哪些缓存可以清”。Agent 会选择对应的 solomon_* 工具，回复末尾由程序附加包含工具名、状态和编号的执行回执。异步任务先返回任务编号，后续可查询执行状态。
+
+完整工具表、验证范围和近期历程见 [项目变更记录](docs/CHANGELOG.md)。本机 Hermes 集成的恢复条件见 [部署说明](DEPLOY.md#普通对话工具集成)。
+
+
+学习模式现支持程序校验状态、知识依据及实际保存，沿用来源标签与精简路线恢复。部署和验收见 [可检查的学习模式](docs/LEARNING-MODE.md)。

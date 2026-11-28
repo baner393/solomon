@@ -343,3 +343,130 @@ vault 是 git 仓库：加 `origin remote` 后系统自动推送（事件驱动 
 - hermes-agent 锁定 v2026.9.7（上游更新快，跨大版本需重放补丁）
 - 转写仅 sherpa-onnx 路线（GPU/torch 栈在 4GB WSL 会 OOM，设计如此）
 - 飞书/邮件入库管线未接（需凭据），PPTX/网页/文档已支持
+
+## 普通对话工具集成
+
+生产部署使用 Hermes 数据根目录内的 infra/plugins/solomon-tools 插件，在各 Profile 的 plugins/solomon-tools 建立链接。各 Profile 的 config.yaml 在 plugins.enabled 中启用 solomon-tools，在 toolsets 中启用 solomon_tools。工具通过 Hermes PluginContext 注册，复用现有程序执行能力。
+
+网关兼容改动位于 gateway/run_inbound.py。Profile 子进程接收 task-local 会话来源，返回时重新读取默认角色状态。恢复或升级该部署时，一并核对插件目录、Profile 配置及这两处兼容改动。
+
+执行回执由 post_tool_call 和 transform_llm_output 钩子生成。部署后可用“看看有哪些缓存可以清，只预览”验收，核对真实工具事件及最终回执。知识处理任务通过 solomon_task_status 查询，代码任务通过 process 查询。完整能力及当次验证范围见 [项目变更记录](docs/CHANGELOG.md)。
+
+Solomon 自身可以登记为项目。来源建议包含 README.md、DEPLOY.md、docs/architecture.md 和 docs/CHANGELOG.md。更新来源文档后执行 solomon repo-update Solomon，或发送 @更新仓库 Solomon。运行时登记、快照和索引存储于 vault/.kb，迁移时需要将这些运行配置一并迁移。
+
+### 抖音抓取会话配置
+
+元数据及下载阶段支持 DOUYIN_COOKIES_FILE，值为本机 Netscape 格式 Cookie 文件的绝对路径。也可用 DOUYIN_COOKIES_FROM_BROWSER 指定 yt-dlp 支持的浏览器来源。两者同时设置时优先读取文件。将配置放进实际执行进程的环境，渠道入口需加载相应 Profile 的环境配置。抖音使用直连，失败时应检查原始元数据错误。HTTP 403 或 Fresh cookies 提示需实际验证会话有效性，2026-11-25 的测试链接在新版下载器直连时仍失败，已有 Chromium 会话自动读取也未成功。
+
+
+### 抖音下载会话与接口适配（2026-11-25）
+
+抖音请求通过仓库内的 yt-dlp 插件补齐 UIFID 和请求签名，复用 yt-dlp 的视频格式解析。元数据、下载及字幕都从 ingest.py 的共用入口加载插件，固定路由和原生工具自动使用该入口，无需重启网关。插件仅用于抖音域名，不修改全局 yt-dlp。
+
+Cookie 来源优先级：显式 DOUYIN_COOKIES_FILE、显式 DOUYIN_COOKIES_FROM_BROWSER、缓存目录下 solomon-private/douyin.cookies.txt。缓存根使用 XDG_CACHE_HOME，缺省为 ~/.cache。文件使用 Netscape 格式，保持仅本用户可读，勿放进知识库或 Git。Cookie 过期需要更新授权会话；仅复制 Cookie 不能修复缺少接口请求参数的问题。缺少 UIFID、接口未返回视频或返回 ID 不符时中止，避免误入库。
+
+适配依据及来源见 src/solomon/pipeline/ytdlp_plugins/README.md。离线回归运行：python3 tests/test_douyin_session.py（该 Python 需可导入 yt_dlp）。真实验收必须另外检查目标 ID、媒体视频流、正式知识页和检索索引；离线测试不代表远程接口可用。
+
+
+### 小内存WSL下的转写与网关共存（2026-11-25）
+
+本机曾在4GB内存限制、交换空间耗尽时，因转写子进程OOM导致网关一起退出。当前默认将音频严格切成不超过30秒的片段、2个模型线程；时长未知或切片失败时明确失败。经ingest入口启动的主转写和Whisper兜底现使用下节的自适应资源调度器，按余量排队或并行。调度状态位于缓存根（XDG_CACHE_HOME或~/.cache）下solomon/asr-admission.json，短临界区锁为asr-admission.lock。运行中不要删除状态或锁文件来绕过队列。等位期间每30秒写进度，最长等待1800秒。直接执行transcribe_cli.py不经过ingest的调度包装。
+
+本机coordinator用户服务另有drop-in：~/.config/systemd/user/hermes-gateway-coordinator.service.d/30-worker-oom-policy.conf，内容为[Service]下OOMPolicy=continue。写入后执行systemctl --user daemon-reload并用systemctl --user show hermes-gateway-coordinator.service -p OOMPolicy核对。这样子任务OOM不会因原stop策略连带关闭网关；网关主进程自身退出仍由既有Restart策略恢复。这不等同于给整个WSL增加内存，也不能完全防止内核直接选中网关，应结合分块和排队控制工作集。
+
+验收：同一8分钟音频显式使用sherpa主引擎，17块/约29秒转写，最大RSS约468MiB，网关PID与重启次数保持不变。后续模型或分块长度变更，需重新做真实音频负载验收，不能只以转写模块可导入或Whisper兜底成功作为主引擎稳定的证明。
+
+
+### 按设备余量自适应调度转写（2026-11-25，当前实现）
+
+原先为处理OOM而设置的固定串行已被asr_scheduler.py替代。只在主转写和Whisper兜底启动前申请资源，下载、远程LLM和其他阶段不占转写名额。保留30秒分块、默认2线程和coordinator的OOMPolicy=continue。
+
+调度读取Linux MemAvailable、MemTotal、CPU亲和性，并叠加cgroup v2当前层及祖先层的memory.max/current、cpu.max限额。内存保留量默认max(768MiB,有效内存限额的20%)，每个任务预算700MiB，默认最多2个任务；同时校验CPU配额（主转写按2线程，Whisper兜底按4线程计费）。CPU负载高时不再增加第二个任务。新模型获准后至少留出5秒启动缓冲，再决定是否增加任务。
+
+已批准但尚未实际占用的内存继续计入预留：剩余预算=当前可用内存-系统保留量-sum(max(任务预算-当前任务进程树RSS,0))，避免多进程重复使用同一份余量；当前RSS已包含在MemAvailable扣除量中，不再重复扣除。任务运行中资源变紧只阻止新任务，不强行终止已有任务。
+
+可通过环境变量调整：SOLOMON_ASR_MAX_PARALLEL（默认2）、SOLOMON_ASR_JOB_MEMORY_MB（默认700，单位MiB）、SOLOMON_ASR_RESERVE_MB（留空使用上述规则）、SOLOMON_ASR_START_INTERVAL（默认5秒）。设MAX_PARALLEL=1可保守运行；提高并发上限后仍受内存、CPU检查约束。修改配置后需让启动任务的进程获得新环境；本次新默认由每次入库子进程直接读取，无需重启网关。
+
+跨进程使用标准flock保护短临界区，原子替换缓存下solomon/asr-admission.json。租约由PID、启动时间和系统boot ID标识。调度助手获准后exec模型，保留相同PID；即使调用方退出而模型尚在，名额仍被计算。完成、崩溃、超时或系统重启后的失效名额在下次申请时自动剔除。损坏状态或非法数值拒绝放行，不静默清空。过渡期间也会尊重旧transcription.lock上的活动任务。
+
+调度日志写出放行/排队原因，并在排队期间每30秒更新进度文件。排队超时返回75且未启动模型。该机制属于资源预算准入，并非硬内存隔离，也没有实现显存调度或模型峰值自动学习；默认预算针对当前CPU转写模型，切换更大模型或显式GPU引擎应重新测量预算。直接调用transcribe_cli.py仍绕过ingest包装，应通过入库入口或显式asr_scheduler.py包装运行。
+
+测试：tests/test_asr_scheduler.py覆盖充足资源双并发、低内存排队、启动预留、RSS不重复扣除、CPU配额、cgroup祖先限制、五进程竞争、PID复用/进程死亡、exec身份、超时、损坏状态及旧锁兼容。连同原转写、抖音、输入识别和CLI回归共45项通过。两份真实8分钟音频同时提交时，本机约1717MiB可用内存，调度自动选择串行，分别约31秒和59秒返回（后者包含排队），每份覆盖至491.88秒，总耗时59秒；峰值分别约474/476MiB，网关PID及重启次数未变。充足资源下双并发由受控资源快照及真实多进程竞争测试确认，未在本机人为增大额度强行运行两份模型。
+
+
+### 搜索网络与跨设备部署（2026-11-26）
+
+通用搜索代码沿用环境变量配置，不内置个人代理地址。无代理设备无需设置HTTP_PROXY/HTTPS_PROXY/ALL_PROXY；有代理时使用设备实际支持的协议、主机和端口，HTTP代理也可承载HTTPS目标。远程服务器/容器中的localhost表示该环境自身，不代表个人电脑。切换主机应重新配置，而不是照搬本机.env。代理含认证时属于密钥，勿提交Git。
+
+避免在同一.env重复定义同一代理变量，并检查大小写变量及父进程继承环境是否冲突。SOCKS是可选配置，选择SOCKS时应在实际运行Hermes的Python环境安装requests[socks]（若其他客户端使用SOCKS，也安装其对应依赖），不得用代码擅自改写其他用户选择的代理协议或在故障时绕过代理。代理变化需要让启动网关/任务的进程重新获得环境。
+
+本次修复作为两个补丁保存在patches：hermes-search-resilience-20261126.diff作用于Hermes源码，solomon-peek-validation-20261126.diff作用于Hermes数据目录。先在相应根目录使用git apply --check检查兼容，再应用；升级Hermes后重新检查，不能假定跨版本无冲突。不要复制诊断目录或本机私有.env。使用Hermes Python运行patches/tests/test_search_resilience.py验证重试、备用切换和输入校验；SOLOMON_TOOLS_PLUGIN_PATH可指定工具插件安装位置。
+
+DDGS最多对连接错误进行一次重试，之后使用既有备用服务；备用服务支持连接/格式/服务端故障切换，查询错误不盲目重试。当前实测备用Exa可接替DDGS TLS错误，但免费上游可用性仍会变化，重要任务需查看真实工具状态。临时读取仍仅支持视频链接/名称，不支持将普通网页直接传入，输入不支持时不创建后台任务。
+
+
+### YouTube运行时与EJS（2026-11-26）
+
+安装依赖使用yt-dlp[default]，确保EJS脚本与下载器版本匹配。YouTube需要Deno>=2.3或Node>=22；代码自动探测PATH中的受支持运行时，Deno优先。可通过SOLOMON_YTDLP_JS_RUNTIME指定例如node或node:/path/to/node（Windows可用node:C:/Portable/node.exe），显式设置无效时清晰报错。不会在运行时自动安装软件或下载脚本。
+
+可用SOLOMON_YTDLP_PYTHON指定安装了yt-dlp[default]的Python解释器。未指定时，优先检测用户数据目录（XDG_DATA_HOME，默认~/.local/share）下solomon/ytdlp中的隔离venv；Linux使用bin/python，Windows使用Scripts/python.exe。没有专用环境则优先使用当前同时具备yt-dlp和EJS的Python，否则使用PATH上的yt-dlp。建议在自己的数据目录创建venv，再用该解释器执行-m pip install -U "yt-dlp[default]"，然后配置解释器位置。不得照搬他人电脑路径。专用解释器缺少yt-dlp或EJS时，在联网提取前报出安装提示。
+
+YouTube的元数据、下载和字幕共用新运行时参数；清空该下载子进程的PYTHONPATH并禁用用户site，避免Hermes/转写环境污染隔离下载器。不修改代理配置，不替换系统yt-dlp，抖音等其他平台保留原调用路径及插件。原mweb重试仍保留，失败不自动等同于需要登录。video preflight显示JS运行时状态，缺失时提示仅影响YouTube，不阻断其他平台。
+
+本机隔离安装验证为yt-dlp 2026.11.23、yt-dlp-ejs 0.8.0，自动使用已有Node22。原H8_51prUdWM、38n88LpgyeM、Ke75fWPYSlI三个失败链接均已恢复元数据和可用格式；不代表所有YouTube视频（尤其需要登录、PO Token或区域许可的内容）都已验证。
+
+
+### 多语言转写、字幕验收与缓存恢复（2026-11-26）
+
+统一入口transcribe_cli.py现由transcription_runner.py编排。语言未指定时，先使用多语言Whisper对音频前部、中部、后部各不超过20秒的片段检测语言；只接受有文字且语言置信度>=0.65的样本，一致才确认语言，否则按混合/未知处理。用户可用SOLOMON_ASR_LANGUAGE或--lang明确指定ru等Whisper语言码，优先于自动检测。
+
+transcription_router.py只为zh/en/ja/ko/yue选择SenseVoice并提供Whisper兜底；俄语和未知/混合语言走多语言Whisper。主引擎不再把auto理解为固定SenseVoice。Whisper模型缺省small，可用SOLOMON_WHISPER_MODEL选择；设备自动探测CUDA，失败尝试CPU int8，默认2线程。显式batched引擎仍为可选，显存调度尚未实现，不能在小显存机器上盲目并行。
+
+模型进程仍经资源调度器申请名额。统一入口考虑了语言检测也需要加载Whisper，模型预算tiny=700、base=900、small=1400、medium=2600、其他=4000MiB；用户配置的SOLOMON_ASR_JOB_MEMORY_MB只能提高这些下限。预算不足排队，不绕过容器/cgroup限制；在2GB任务配额中small加系统保留量可能无法获准，应选更小模型或使用足够资源的独立工作服务。30秒分块继续保留。
+
+transcript_quality.py检查字幕结构、有限/有序时间戳、有效文字、重复异常、长音频文字异常少及已知俄语的文字脚本；低文字密度记为警告，不机械要求全程有字幕。纯标点直接失败。Whisper分块输出按真实片段长度限制边界时间戳并排序，避免片段padding时间戳造成越界；非有限数值拒绝。未通过验收时停止笔记生成，不再回退到统一入口之外的旧中文脚本。独立旧Whisper资产也移除了language=zh硬编码。
+
+新转写先发布到有效字幕的原子替换流程，状态记录在transcription.json（音频SHA256、语言、引擎、模型、质量版本及结果）；当前尝试进度和失败原因在transcription-attempt.json。逐块断点保存在subtitles.json.chunks.json，音频/语言/模型身份改变时不复用，已完成块可重试复用。失败候选另存rejected文件，便于复盘，失败不覆盖此前有效字幕。
+
+入库缓存不再只看subtitles.json存在。无效字幕、旧无字幕标记及其工作目录中的raw/notes/对齐/音频信号会移到transcription-invalid-*备份，再重新处理；原视频、音频、关键帧保留。历史无状态字幕先做质量检查，新状态额外检查音频指纹、验收版本、模型和显式语言。临时页及索引在新笔记成功后刷新，不能把已存在旧临时页当作本轮成功证据。
+
+
+### 俄语修复补充验收规则
+
+Whisper分块的checkpoint按音频SHA256、语言及模型匹配复用；需要改变分块算法/质量规则时应同步升级验收版本并检查旧断点。当前是基于文本与时间戳的确定性质量门槛，不能替代逐句人工校对或证明术语、人名全部准确。静音比例尚未做独立VAD覆盖率验收：文字密度较低会提示，明显不足则拒绝生成学习笔记。
+
+旧缓存迁移只隔离工作目录中受错误字幕影响的派生产物，保留旧版本在transcription-invalid-*；临时库旧页在新笔记完成后才替换。直接调用转写CLI会使用同一语言/质量逻辑，但绕过ingest中的资源准入，应显式通过asr_scheduler包装或经入库工具启动。
+
+
+### 知识库回答底部来源标签（2026-11-27）
+
+Solomon原生工具solomon_query使用query_kb.py --json取得结构化answer和sources，由工具回执钩子在最终回答底部追加“📚 知识库来源”和实际知识页标题。临时区标记〔临时区〕。默认前三篇分行，其余合并一行展示标题；不输出本机绝对路径或虚构跨渠道跳转链接。来源标题包含特殊Markdown字符时转义，换行压成空格。
+
+查询时将实际可读、位于配置vault/临时区内的页面提供给回答模型，模型返回used_source_ids；程序只接受本次真正提供的页面ID，标题/路径/范围由检索证据填写，重复ID去重。截断后未提供、缺失或越出根目录的页面不能进入来源。检索命中不等同于已引用；无证据、无实际引用或工具失败不生成来源标签。
+
+答案与来源一起缓存，缓存身份包括问题和本次页面正文/标题/范围；缓存命中后仍用当前证据重建来源元数据。旧流式CLI及其分级查询保留；新增JSON模式在没有可读证据时明确返回无直接相关内容，不把近似索引页冒充回答来源。图文输出继续只允许真实已引用页面的配图。
+
+插件使用pre_llm_call建立session_id+turn_id归属，post_tool_call仅收集本轮成功solomon_query结果；transform_llm_output与原工具回执共用一次追加，输出后消费并关闭当前轮次。新轮次清空旧来源，迟到回调按turn_id拒绝，不跨会话串用。需要Hermes提供turn_id的生命周期钩子；旧版本缺少该字段时来源不显示，避免猜测归属。
+
+成功的query结果不再保留空error字段，避免Hermes对JSON文本的失败探测把成功误判为失败。SOLOMON_QUERY_SCRIPT可显式指定查询入口；否则从已有入库脚本配置推导同包query路径，Python遵循PYTHON_BIN/可用python3.14/当前解释器。新查询与来源逻辑没有新增个人目录或盘符。既有Hermes整套部署的其他历史路径配置仍需按安装文档配置。
+
+边界：该标签是整条知识库问答选择的参考页，程序验证来源身份与本次检索关系，不证明每个结论都被原文支持，也不等同逐句事实核验。首版覆盖solomon_query；仅凭历史对话记忆回答、终端自行读取文件或其他未结构化工具不自动追溯来源。不要把完整知识页、私有路径或诊断备份放进公开仓库。
+
+
+### 精简学习进度与关键节点保存（2026-11-28）
+
+- 新增原生工具 solomon_learning_progress：list/read/save/history。关键节点保存需要真实completed回执；当前快照通常300–600字，硬上限1200字符（不是token）。目标、已讨论（最多5条）、明确验证掌握（最多3条）、待巩固（最多3条）、待回答问题和下一步分别限长；超长报错、不截断、不覆盖原有效进度。
+- 当前文件在 Solomon profile 的 memories/learning-current/<路线>.md；canonical快照、历史事件、会话绑定在 memories/learning-progress.db（SQLite）。每次save替换精简当前状态、追加历史；默认read仅返回快照，history按需返回最近3条变化。旧 memories/roadmaps/*.md 原样保留为历史资料，未宣称完成全部历史迁移。
+- pre_llm_call按会话恢复当前路线，只注入一条不超过1200字的快照和简短规则，不注入历史或全部路线。未绑定的新会话列最多5个路线名，按需read并在下次save绑定。完成节点/暂停/保留进度等需要实际save；post_tool_call校验同会话同轮次成功回执，漏保存时输出未确认保存提示。该检查不是语义掌握证明，模型仍须正确判断学习节点；不会把“已讨论”自动标为“已掌握”。
+- 每日23:00既有cron调用roadmap_sync.py，新增 memories/.learning_watermark 按消息ID增量处理，最多30条/10000字符输入；只处理被学习钩子或save登记的会话，排除内部提炼与测试会话。首次只读最近窗口，旧聊天完整保留，较早历史需显式补录。已经处理的无关消息也推进水位线；缺失DB、模型失败、非法结果非零退出且不推进。补记基于完整精简当前状态合并，并通过更新时间避免覆盖并发即时保存。
+- SOLOMON_PROFILE_HOME可显式指定目标profile；缺省兼容HERMES_HOME为根目录或profiles/<角色>目录，不再重复拼profiles/solomon。插件可用SOLOMON_LEARNING_SCRIPT覆盖模块路径，缺省从现有ingest脚本位置推导。部署wrapper支持SOLOMON_ROADMAP_SCRIPT与PYTHON_BIN；当前实例沿用Hermes Codex推理适配，INGEST_LLM_BACKEND可覆盖。内部tool-free worker设置SOLOMON_LEARNING_HOOKS=0，避免提炼被误当教学和产生递归补记。无新增个人路径或端口写入通用Python模块。
+- 排障：先查实际工具回执、当前快照更新时间及每日cron输出；不要只看“cron ok”。SQLite保存成功而MD导出异常会明确报错，重试同轮次不重复追加事件。用户说只读恢复时不要求重复保存。
+
+
+### 学习模式执行流程（2026-11-28）
+
+在现有学习进度上增加持久模式、依据准备和先保存再放行回复。Skill、插件清单与安装器已进入仓库；安装、配置、上下文预算与验收见 [可检查的学习模式](docs/LEARNING-MODE.md)。原QQ会话可用“继续学习”进入新流程，无需重建聊天。
+
+## 当前新增能力的适用范围
+
+学习插件、来源分类、媒体处理和项目同步的当前状态及尚未验收的环境见 [项目状态](docs/PROJECT-STATUS.md)。通用 CLI 使用自己的 API 配置；只有已配置 Hermes 的部署才显式选择 `INGEST_LLM_BACKEND=hermes-codex`。旧版基础安装脚本不代表已完成全部新增插件部署，请结合 [学习模式部署说明](docs/LEARNING-MODE.md) 核验。

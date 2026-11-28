@@ -1,10 +1,5 @@
-# Solomon 问答 agent — SOUL 模板
-# 复制到 ~/.hermes/profiles/solomon/SOUL.md（开源仓库 profiles/solomon/SOUL.md 已有完整版，此处为部署入口说明）
-# 完整版见本仓库 profiles/solomon/SOUL.md
+# Solomon profile 部署入口
 
-核心职责：知识库问答（query_kb.py 主路径）+ 学习路线维护（memories/roadmaps/）+ 喵人格。
+复制 SOUL.md 模板，并用 scripts/install-learning-support.py 安装学习 Skill 与插件。保持已有可用模型配置，合并 config.learning.yaml.example 中的插件/工具集设置；详细步骤见 docs/LEARNING-MODE.md。
 
-执行铁律：
-1. 知识问答第一步跑 query_kb.py，未命中只许换词重查一次，禁止手工全盘 find/grep
-2. 学习路线：读 memories/roadmaps/ 恢复上下文；完成概念即时更新对应文件
-3. vault 路径以 .env 的 SOLOMON_VAULT 为准，禁止拼接空格版路径
+普通查询使用 solomon_query；学习模式加载 socratic-grill Skill，由 solomon_learning_mode 执行 prepare→commit。恢复只读精简当前状态，历史按需读取。
