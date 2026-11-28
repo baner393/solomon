@@ -109,6 +109,39 @@ def _chat(messages, temperature=0.3, max_tokens=4096, timeout=TIMEOUT, stream=Fa
 
     stream=True 时走 SSE 流式，逐 token 写到 out（默认 stdout），同时返回完整内容。
     """
+    if os.environ.get("INGEST_LLM_BACKEND") == "hermes-codex":
+        import subprocess
+        system = next((m["content"] for m in messages if m["role"] == "system"), None)
+        users = [m["content"] for m in messages if m["role"] == "user"]
+        if len(users) != 1:
+            raise RuntimeError("Hermes 入库适配仅支持一条用户消息")
+        worker = os.path.join(os.path.dirname(__file__), "hermes_codex_worker.py")
+        python = os.path.expanduser(os.environ.get("HERMES_PYTHON") or "~/.local/share/pipx/venvs/hermes-agent/bin/python")
+        if not os.environ.get("HERMES_PYTHON") and not os.path.isfile(python):
+            python = sys.executable
+        # The ingest launcher uses Python 3.14 packages. Hermes runs in its
+        # own venv (currently Python 3.13), so do not leak that ABI path.
+        worker_env = os.environ.copy()
+        worker_env.pop("PYTHONPATH", None)
+        worker_env.pop("PYTHONHOME", None)
+        worker_env.setdefault("HERMES_API_CALL_STALE_TIMEOUT", "360")
+        try:
+            result = subprocess.run(
+                [python, worker], input=json.dumps({"system": system, "user": users[0],
+                "max_tokens": max_tokens}, ensure_ascii=False), text=True,
+                capture_output=True, timeout=timeout, env=worker_env,
+            )
+            data = json.loads(result.stdout)
+        except (OSError, subprocess.TimeoutExpired, ValueError) as exc:
+            raise RuntimeError(f"Hermes Codex 调用失败: {exc}") from exc
+        if result.returncode or data.get("error") or not data.get("content"):
+            raise RuntimeError("Hermes Codex 调用失败: " + data.get("error", "空响应"))
+        content = data["content"].strip()
+        if stream:
+            (out or sys.stdout).write(content + chr(10))
+            (out or sys.stdout).flush()
+        return content
+
     body = {
         "model": MODEL,
         "messages": messages,

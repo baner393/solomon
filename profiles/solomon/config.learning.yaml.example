@@ -1,0 +1,7 @@
+# 合并到已有正常工作的 Hermes profile 配置；不要覆盖模型/凭据或其他插件。
+plugins:
+  enabled:
+    - solomon-tools
+toolsets:
+  - solomon_tools
+  - hermes-cli

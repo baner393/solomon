@@ -25,7 +25,7 @@ import time
 import glob
 
 # ---- 路径配置 ----
-from _paths import default_vault  # noqa: E402
+from _paths import KB_INDEX_SKIP_DIRS, KB_INDEX_SKIP_FILES, default_vault  # noqa: E402
 
 VAULT = default_vault()
 # FTS5 索引库：默认放 vault/.kb/（每 vault 独立索引，天然隔离，随 vault 走）。
@@ -43,8 +43,8 @@ INDEX_DIRS = {
 }
 
 # 不索引的文件（根级控制文件）
-SKIP_FILES = {"index.md", "log.md", "SCHEMA.md", "README.md"}
-SKIP_DIRS = {".obsidian", "assets", ".git"}
+SKIP_FILES = KB_INDEX_SKIP_FILES
+SKIP_DIRS = KB_INDEX_SKIP_DIRS
 
 # frontmatter 提取（用于标题）
 FM_TITLE_RE = re.compile(r"^title:\s*(.+?)\s*$", re.M)
@@ -280,6 +280,9 @@ def build_match_expr(query):
             if w.isascii():
                 _flush()  # 英文/数字打断合并（英文由 ③ 处理）
                 continue
+            if not w.isalnum():
+                _flush()  # punctuation separates terms; it is never a keyword
+                continue
             if w in _STOP:
                 _flush()
                 continue
@@ -298,13 +301,16 @@ def build_match_expr(query):
         for m in re.findall(r"[\u4e00-\u9fff]{3,}", query):
             if m not in terms:
                 terms.append(m)
-    # ③ 英文单词（≥3 字符）
-    for m in re.findall(r"[A-Za-z]{3,}", query):
-        if m not in terms:
-            terms.append(m)
-    if not terms:
+    # Preserve explicit platform/product/technical names before the Chinese budget.
+    names = re.findall(r"[A-Za-z][A-Za-z0-9_-]{2,}", query)
+    ordered, seen = [], set()
+    for term in names + terms:
+        if term.casefold() not in seen:
+            ordered.append(term)
+            seen.add(term.casefold())
+    if not ordered:
         return None
-    return " OR ".join(f'"{t}"' for t in terms[:10])
+    return " OR ".join(f'"{t}"' for t in ordered[:16])
 
 
 def search(query, top_n=10, db_path=None):

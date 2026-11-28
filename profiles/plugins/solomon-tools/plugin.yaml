@@ -1,0 +1,25 @@
+name: solomon-tools
+version: 1.2.0
+kind: standalone
+description: Solomon 原生工具与可检查学习流程
+provides_tools:
+  - solomon_help
+  - solomon_query
+  - solomon_learning_progress
+  - solomon_learning_mode
+  - solomon_repo_register
+  - solomon_repo_update
+  - solomon_remember
+  - solomon_ingest
+  - solomon_peek
+  - solomon_promote
+  - solomon_delete
+  - solomon_clean
+  - solomon_profile_call
+  - solomon_profile_default
+  - solomon_task_status
+  - solomon_code_task
+hooks:
+  - pre_llm_call
+  - post_tool_call
+  - transform_llm_output
