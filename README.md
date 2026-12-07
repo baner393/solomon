@@ -1,172 +1,57 @@
-# solomon
+# Solomon 知识湖
 
-视频/文档 → 知识库 → 语义问答的**确定性管线**：一条命令完成视频下载、转写、关键帧、识图、笔记、五层提炼、入库，以及基于 FTS5 + LLM 的知识库问答。
+[![水面下的粒子鱼群，每群鱼代表一个知识领域。点击打开 Solomon 知识湖。](docs/media/knowledge-lake.jpg)](https://baner393.github.io/solomon/)
 
-```
-solomon ingest <B站视频URL>     # 视频 → 知识库
-solomon ingest docs/笔记.md      # 文档 → 知识库
-solomon ask "RAG 是什么"         # 知识库问答
-```
+**[进入知识湖](https://baner393.github.io/solomon/)**
 
-## 系统要求（先读这段）
+这座湖装着 Solomon 自己的故事。每群鱼是一个领域，每条鱼是一个专题。点一条鱼，它会游到你面前。鱼身上的亮点各是一份资料，细线连着相互引用的资料。点亮点就能读正文。有多个版本时，可以把提炼和原文并排看。推荐在电脑浏览器中体验。
 
-| 你的环境 | 支持情况 |
-|---|---|
-| **Linux / macOS** | ✅ 完整支持（推荐） |
-| **Windows + WSL2 (Ubuntu)** | ✅ 完整支持——官方部署路线，见 [DEPLOY.md 第 0 步](DEPLOY.md#0-环境准备含-wsl-安装) |
-| **Windows 原生（无 WSL）** | ⚠️ 实验性：核心 CLI（文档入库/问答/删除）可用；**视频管线与渠道机器人不支持** |
+## Solomon 能做什么
 
-> 🔴 **不要自行安装裸版 hermes 来"补全"机器人功能**。QQ/飞书/微信多渠道问答依赖 hermes-agent
-> **锁定版本 + 路由补丁重放**（979 行，含确定性路由/会话续接/图文发图），裸装 hermes 跑不起来。
-> 要机器人 → 走 [DEPLOY.md](DEPLOY.md)（含 WSL 安装指引），或把
-> [docs/DEPLOY-WITH-AGENT.md](docs/DEPLOY-WITH-AGENT.md) 喂给任意 coding agent 全自动部署。
+Solomon 把视频、网页和文档整理成一个可以用 Obsidian 打开的 Markdown 知识库。比如，收录一段讲座之后，你可以打开带关键帧的笔记，读五层提炼，再问一个问题，从答案里的来源链接回到知识页。
 
-## 为什么是它
+| 想做的事 | Solomon 怎么做 |
+| --- | --- |
+| 收藏一份材料 | 支持 B 站与 YouTube 视频、飞书文档、网页、本地文档和直接输入的文字。视频优先读取字幕，按需转写、选取关键帧并配图。 |
+| 整理和追溯知识 | 保存原文、笔记和提炼，维护页面链接、索引与入库日志。视频处理可从已有产物续跑。 |
+| 向自己的库提问 | 用 SQLite FTS5 检索相关页面，交给语言模型组织答案并标注来源。也可以只看检索结果。 |
+| 决定材料是否入库 | 临时学习区可先读、先问，需要长期保存时再转入正式库。 |
+| 在聊天中使用 | 通过 Hermes 网关在 QQ、飞书或微信提问、收录和管理材料。删除与清理分预览和确认两步执行。 |
 
-- **确定性**：所有步骤是脚本管线（`ingest.py`），不是 agent 自由发挥——可断点续跑、可重放、可回退
-- **零框架依赖**：问答用 FTS5 全文检索（jieba 分词）+ LLM 综合，不依赖 RAG 框架
-- **转写无 torch**：主引擎 sherpa-onnx SenseVoice（int8，CPU 高效），不需要 GPU/大模型栈
-- **知识库用 Obsidian 格式**：产物是标准 markdown + wikilink，vault 可被 Obsidian 直接打开
+## 近期更新
 
-## 功能特性
+以下能力已进入公开的 `master` 分支，下方安装命令使用同一分支。
 
-### 📥 入库与知识构建（一条命令进知识库）
+- **项目也有自己的知识史。** 用 `repo-register` 给已有知识页登记一个项目和要跟踪的 Markdown 文件。之后运行 `repo-update`，Solomon 会对照变化，更新当前说明，并为有实质进展的里程碑留下独立记录。[项目文档更新用法](https://github.com/baner393/solomon/blob/master/README.md#从项目仓库更新知识库)
+- **聊天操作有执行回执。** 部署原生工具插件后，在对话里要求更新项目资料或预览可清理的缓存，回复会附上工具名、状态和编号。异步操作可以凭任务编号查询进度。[版本变更记录](https://github.com/baner393/solomon/blob/master/docs/CHANGELOG.md)
+- **学习进度区分讨论与掌握。** 学习模式分别记录已经讨论、需要巩固和已经验证掌握的内容。回答会标明哪些结论有直接依据，哪些来自跨领域迁移。[可检查的学习模式](https://github.com/baner393/solomon/blob/master/docs/LEARNING-MODE.md)
 
-| 来源 | 命令示例 |
-|---|---|
-| B站/YouTube 视频（合集/分P/配图） | `solomon ingest "https://www.bilibili.com/video/BVxxx"` |
-| **飞书文档**（wiki/docx 链接，开放 API 读取，不撞登录墙） | `solomon ingest "https://xxx.feishu.cn/wiki/xxxx"` |
-| 本地文件（md/pdf/docx/xlsx/html/epub） | `solomon ingest docs/笔记.md` |
-| 网页（trafilatura 三层抓取链，过 Cloudflare） | `solomon ingest https://example.com/article` |
-| 文本 / 按名称搜视频 | `solomon ingest --text "内容"` / `--name 标题` |
+## 快速开始
 
-视频全链路：下载 → B站 AI 字幕/转写（sherpa-onnx，无 torch）→ 关键帧 → 识图 → 结构化笔记 → 五层提炼 → 图文入库 → 自动 postprocess（FTS 索引/相关页/index/log/verify）。断点续跑、质量门槛 CHECKPOINT B、长视频分段、英文视频中文化。
-
-### 💬 问答与图文
-
-- FTS5 全文检索 + LLM 综合回答（结论/依据/延伸，带 `[[来源]]` 引用）
-- **图文问答**：命中页面配图 → LLM 按需引用 `MEDIA:` → QQ/飞书/微信渠道直接发图
-- 临时学习区（`--peek` 先看不入库）、联合检索（`--scope all` 标 📌）、转正
-- 语义缓存 + 流式输出（首问 61s → 命中 0.7s）
-
-### 🛣️ 多渠道路由（Hermes 全家桶，确定性路由不经 LLM）
-
-消息进网关走**确定性路由链**（`help → confirm → 默认路由 → delete → remember → clean → ingest → peek → promote`），全部程序化匹配、不依赖 LLM 判断：
-
-| 指令 | 作用 |
-|---|---|
-| `@help` | 命令手册（路由第一位，实时同步实现） |
-| `@newsolomon 入库 <链接/文件>` | 入库（视频/网页/飞书/文件/文本，`--images` 配图、批量后缀、标题指定） |
-| `@newsolomon 临时读取 / 转正 / 清理缓存` | 临时学习区全流程（预览→确认两步） |
-| `@newsolomon 删除 <标题>` | 删全关联（页/raw/图片/index/log/FTS/反向引用，dry-run→确认） |
-| `@newsolomon 记住：xxx` | 个人档案自增长（双向同步） |
-| `@solomon / @@solomon` | 问答 / 本会话默认路由（免 @） |
-| `确认删除/确认清理缓存`（裸文本） | 两步确认应答，序位在默认路由之前 |
-
-配套：**会话续接**（resume 撞锁自动清死锁重试、故障兜底保 sid，上下文不断链）、飞书 @提及兼容、渠道原生发图（QQ chunked upload / 飞书 image）、多语言渠道（QQ/飞书/微信/邮件）。
-
-### 🧠 学习与记忆
-
-- **学习路线自动沉淀**：`memories/roadmaps/<线>.md` 多路线分文件，概念问答后自动归入对应路线（cron 每日增量 + MEMORY.md 指针 + SOUL 协议三层防遗忘）
-- **个人档案自增长**：`entities/用户档案.md`，三入口自动收录/主动追加
-- **vault 自动备份**：数据一变事件驱动推 GitHub 私有仓 + 每日兜底
-- 删除/去重/清理全走确定性脚本（禁手拼 rm），可 dry-run 预览
-
-### ⚙️ 运维友好
-
-- `solomon doctor` 环境自检一键定位问题
-- **`solomon config` 图形配置向导**（浏览器界面，纯 stdlib 零依赖）：LLM 端点 / 知识库存放位置（Windows 盘符 / WSL 挂载 / 云服务器自动转换）/ 渠道凭据 / 代理，三层配置（.env 管线 + config.yaml agent）一键统一
-- `solomon index update/build`、`solomon verify` 维护命令齐备
-
-## 快速开始（路线 A：核心 CLI，人人可用）
+核心 CLI 推荐在 Linux、macOS 或 Windows 的 WSL2 Ubuntu 中使用。以下步骤需要 Git、Python 3.11 或更高版本，以及一个可直连的 OpenAI 兼容模型端点。安装会同时下载视频相关的 Python 依赖。处理视频还需要系统中有 FFmpeg。
 
 ```bash
-# 0. 前置：Python ≥ 3.11（路线 B 全家桶推荐 3.13——hermes 锁版要求 <3.14，见 DEPLOY.md §2；纯 CLI 3.11+ 均可）；视频入库另需 yt-dlp + ffmpeg（纯文档/问答不需要）
-
-# 1. 安装（推荐 venv；Ubuntu 23.04+ 直接 pip 会报 externally-managed-environment）
-python3 -m venv .venv && source .venv/bin/activate
-pip install -e .          # 或 uv sync（推荐）
-# 注：当前版本 pip 会一并安装视频管线依赖（faster-whisper/opencv 等，下载约 700MB，
-# 慢网需耐心）。纯文档/问答用户也建议直接装——暂无最小安装分组。
-
-# 2. 配置：LLM 端点（唯一必配项）
+git clone --branch master https://github.com/baner393/solomon.git
+cd solomon
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
 cp .env.example .env
-#   编辑 .env，填两行：
-#   LLM_BASE_URL=https://token.sensenova.cn/v1   （任意 OpenAI 兼容端点）
-#   LLM_API_KEY=你的密钥
-
-# 3. 初始化 + 自检
-solomon init               # 建 vault 目录结构
-solomon doctor             # 一键环境自检（依赖/LLM/vault）
-
-# 4. 入库（三选一）
-solomon ingest "https://www.bilibili.com/video/BVxxx"   # 视频（B站直连，无需代理）
-solomon ingest path/to/doc.md                            # 文档
-solomon ingest --name "视频标题"                          # 按名称搜索
-
-# 5. 问答
-solomon ask "RAG 是什么"
 ```
 
-> 识图默认走端点原生视觉（base64 → image_url）。若你的端点不支持 base64 形态，
-> 在 `.env` 设 `FAST_VISION_JS=<仓库>/scripts/fast-vision.js` 切换到「图床上传→URL」备选线路，
-> 详见 [DEPLOY.md 辅助方案](DEPLOY.md#辅助方案llm-能对话但不能识图)。
+在 `.env` 填入服务商提供的 `LLM_BASE_URL` 和 `LLM_API_KEY`，也可以运行 `solomon config` 打开配置向导。接着把仓库自带的架构文档作为第一份资料。
 
-## 路线 B：多渠道知识库机器人（QQ/飞书/微信）
-
-在路线 A 之上加 hermes 网关（profile 体系 + 渠道长连接 + 确定性路由 + 学习路线沉淀）。
-**需要 WSL2/Linux**，含版本锁定与补丁重放——全部流程见 [DEPLOY.md](DEPLOY.md)。
-
-## 命令总览
-
-| 命令 | 说明 |
-|---|---|
-| `solomon init` | 初始化 vault 目录结构 |
-| `solomon config` | **图形配置向导**（浏览器界面）：LLM 端点/知识库存放位置（Windows/WSL/云）/渠道凭据/代理，一键写入 .env。`--host 0.0.0.0 --port 9000` 用于云服务器 |
-| `solomon doctor` | 环境自检（依赖 / LLM 端点 / vault 可写），给出修复建议 |
-| `solomon ingest <URL\|文件\|--name\|--text>` | 入库。`--images` 配图版；`--force` 全量重跑；`--max-parts N` 合集限前 N 集 |
-| `solomon ask "问题"` | 知识库问答（FTS5 检索 + LLM 综合回答）。`--raw` 只看检索结果 |
-| `solomon index update` | 重建 FTS5 索引（入库后查询 0 命中时用） |
-| `solomon verify` | 校验知识库链接/断链 |
-
-## 知识库结构
-
-```
-vault/
-├── raw/articles/   # 转写原文（frontmatter 带 source_url）
-├── raw/assets/     # 视频截图/配图
-├── concepts/       # 五层提炼页（核心知识）
-├── entities/       # 实体页
-├── comparisons/    # 对比页
-├── queries/        # 问答页
-├── index.md        # 分类索引（自动维护）
-└── log.md          # 入库日志（自动追加）
+```bash
+solomon init
+solomon doctor
+solomon ingest docs/architecture.md
+solomon ask "Solomon 怎样把视频整理成知识页？"
 ```
 
-## 视频入库管线（做了什么）
+日常维护可以用 `solomon verify` 检查页面链接，用 `solomon index update` 更新搜索索引。Windows 原生 CLI 目前只实验性支持部分操作。QQ、飞书和微信网关请按完整部署手册在 Linux 或 WSL2 中安装指定版本的 Hermes 和路由补丁。[完整部署手册](https://github.com/baner393/solomon/blob/master/DEPLOY.md) · [交给编程助手的部署步骤](https://github.com/baner393/solomon/blob/master/docs/DEPLOY-WITH-AGENT.md)
 
-```
-下载(yt-dlp/B站API兜底) → 字幕(B站AI字幕/转写降级) → 关键帧(场景检测+去重)
-→ 识图(LLM 视觉) → 笔记(LLM, 长视频分段) → 五层提炼 → 入库(图文结合)
-→ postprocess(FTS5索引/相关页/index/log/verify)
-```
+## 深入了解
 
-特性：断点续跑（产物存在则跳过）、合集分P、视频类型→模板、多模态交叉验证、音频信号标记、标注截图、英文视频中文化、CHECKPOINT B 质量门槛。
+[系统架构](https://github.com/baner393/solomon/blob/master/docs/architecture.md) · [模型端点与识图配置](https://github.com/baner393/solomon/blob/master/docs/llm-endpoint.md) · [故障排查](https://github.com/baner393/solomon/blob/master/docs/troubleshooting.md) · [项目状态与验证范围](https://github.com/baner393/solomon/blob/master/docs/PROJECT-STATUS.md)
 
-## 环境要求
-
-- Python ≥ 3.11；推荐 3.13（hermes 锁版 v2026.9.7 要求 <3.14，一套通吃最省心；solomon 管线亦支持 3.14）
-- LLM 端点：任意 OpenAI 兼容服务（`.env` 配 `LLM_BASE_URL` + `LLM_API_KEY`；不配则回落本地代理 `127.0.0.1:3456`）。⚠️ LLM 调用**直连**端点（不经 HTTP_PROXY 代理 env）——受限网络请选机器可直连的端点，或用本地代理形态
-- 视频入库：yt-dlp + ffmpeg；B站直连无需代理；YouTube 等海外源需 `.env` 配 `HTTP_PROXY`
-- 可选：sherpa-onnx（字幕降级转写）、opencv（关键帧，装 `pip install -e ".[video]"`）
-
-## 文档
-
-- [架构](docs/architecture.md)
-- [部署/配置（含 WSL 安装指引）](DEPLOY.md)
-- [LLM 端点配置](docs/llm-endpoint.md)
-- [故障排查](docs/troubleshooting.md)
-
-## License
-
-MIT
+Solomon 核心项目采用 MIT 许可。

@@ -1,0 +1,46 @@
+name: Publish Solomon Knowledge Lake
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'lake/**'
+      - '.github/workflows/knowledge-lake.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: knowledge-lake-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Compile the public knowledge collection
+        run: python3 lake/tools/compile_catalog.py
+      - name: Stage the public site
+        run: |
+          mkdir _site
+          cp -R lake/index.html lake/app lake/assets lake/demo lake/notices _site/
+          touch _site/.nojekyll
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - name: Publish
+        id: publish
+        uses: actions/deploy-pages@v4
