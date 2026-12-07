@@ -3,14 +3,14 @@
  * Their original code and MIT notices remain in tower-ink.js and vendor/.
  * Han titles use the original OFL Ma Shan Zheng font. Shan Shui's retained
  * lake stroke atlas supplies the surrounding UI brush marks (ink-interface.js).
- * This module only paints a cached alpha mask INSIDE the existing text bounds.
+ * DOM titles share a small paper texture. Only underwater labels need
+ * individually rasterized glyphs for the water pass and its contact geometry.
  */
 (function(root){'use strict';
  const query=new URLSearchParams(location.search);
  if(query.get('prototype')!=='experience'||query.get('inkType')==='flat')return;
- const selectors=['.xp-lake-name','.xp-directory-trigger','.xp-domain-label span','.xp-topic-label',
-  '.xp-focus-heading h1','.xp-titles-trigger','.xp-return','.xp-panel-navigation button',
-  '.xp-directory-list h3','.xp-topic-row>span:first-child','.xp-primary','.xp-directory h2',
+ const selectors=['.xp-lake-name','.xp-domain-label span','.xp-topic-label',
+  '.xp-focus-heading h1','.xp-directory-list h3','.xp-topic-row>span:first-child','.xp-directory h2',
   '.xp-reader-heading h1','.xp-version-label'];
  const selector=selectors.join(','),cache=new Map(),painted=new WeakMap(),rasters=new WeakMap();let scheduled=false,fontsReady=false,rendered=0;
  const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
@@ -19,6 +19,19 @@
  // writing-mode: vertical-rl. Give each letter its true share of the water hit mask.
  const hasLatin=text=>/[\p{Script=Latin}0-9]/u.test(text);
  const sideways=ch=>/[\p{Script=Latin}\p{Mark}\u0020-\u007e\u00a0-\u00bf\u2000-\u206f]/u.test(ch);
+ function installPaper(shell){
+  const size=96,ink=root.SelectedTowerInk,settings=root.LAKE_UI_INK;
+  const paper=new Float32Array(size*size),rand=ink.randomFor(settings.seed);
+  ink.addValueNoise(paper,size,size,8,.28,rand);ink.addFibers(paper,size,size,rand);
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=size;
+  const ctx=canvas.getContext('2d'),pixels=ctx.createImageData(size,size);
+  for(let i=0;i<paper.length;i++){
+   const grain=clamp((paper[i]-.045)/.34);
+   pixels.data[i*4+3]=Math.round(255*clamp(.55+.45*grain-(rand()<.07?.48:0)));
+  }
+  ctx.putImageData(pixels,0,0);
+  shell.style.setProperty('--xp-letter-paper',`url("${canvas.toDataURL()}")`);
+ }
  function drawVertical(c,chars,metrics,rect,size,spacing,pl,pr,pt,bendTitle,cleanRows){
   const glyphs=[],axis=pl+(rect.width-pl-pr)/2;
   let top=pt;
@@ -105,10 +118,9 @@
    if(height>0)c.putImageData(original,0,0,0,top,W,height);
   }
 
-  const value={canvas,glyphs,width:rect.width,height:rect.height,url:`url("${canvas.toDataURL()}")`};
+  const value={canvas,glyphs,width:rect.width,height:rect.height};
   if(schoolBrush){
-   // The DOM lettering above already has its own mask. Under water one
-   // texture holds both marks so the last glyph carries its little brush mark.
+   // Under water one texture holds the lettering and the last glyph's brush mark.
    const width=parseFloat(style.getPropertyValue('--xp-swatch-width'))*d,height=parseFloat(style.getPropertyValue('--xp-swatch-height'))*d,bottom=parseFloat(style.getPropertyValue('--xp-swatch-bottom'))*d;
    c.drawImage(schoolBrush,(W-width)/2,H-height-bottom,width,height);
    value.swatchStart=1-pb/rect.height;
@@ -117,18 +129,14 @@
  }
  function paint(){scheduled=false;if(!fontsReady)return;let changed=false;
   for(const el of document.querySelectorAll(selector)){
-   if(el.closest('[hidden]'))continue;const rect=el.matches('.xp-domain-label span')?{width:el.offsetWidth,height:el.offsetHeight}:el.getBoundingClientRect(),text=el.textContent.trim();if(!text||rect.width<2||rect.height<2)continue;
-   // The browser handles kerning, baselines and line wrapping in mixed/Latin
-   // interface titles. Only school labels require a raster for the water pass.
-   const multilineReaderTitle=el.matches('.xp-reader-heading h1')&&rect.height>parseFloat(getComputedStyle(el).lineHeight)*1.5;
-   if((hasLatin(text)||multilineReaderTitle)&&!el.matches('.xp-domain-label span')){
-    if(el.classList.contains('xp-ink-painted')){
-     el.classList.remove('xp-ink-painted');el.style.removeProperty('--xp-letter-mask');
-     painted.delete(el);rasters.delete(el);changed=true;
-    }
+   if(el.closest('[hidden]')||el.tagName==='BUTTON')continue;
+   const text=el.textContent.trim();
+   if(!el.matches('.xp-domain-label span')){
+    el.classList.toggle('xp-ink-painted',!!text&&!hasLatin(text));
     continue;
    }
-   const image=maskFor(el,rect,getComputedStyle(el),text);if(image){el.style.setProperty('--xp-letter-mask',image.url);el.classList.add('xp-ink-painted');changed=true;}
+   const rect={width:el.offsetWidth,height:el.offsetHeight};
+   if(text&&rect.width>=2&&rect.height>=2&&maskFor(el,rect,getComputedStyle(el),text))changed=true;
   }
   document.documentElement.dataset.inkType='paper-pigment';if(changed)window.dispatchEvent(new Event('lake-ink-ready'));
  }
@@ -136,7 +144,7 @@
  async function start(){
   await Promise.all([document.fonts.load('24px LakeInk','知识湖造物与设计'),document.fonts.load('24px LakeLatin','Ag2').catch(()=>{})]);await document.fonts.ready;
   const shell=document.querySelector('.xp-shell');
-  if(!shell||!root.SelectedTowerInk||!root.LAKE_UI_INK)return;fontsReady=true;
+  if(!shell||!root.SelectedTowerInk||!root.LAKE_UI_INK)return;fontsReady=true;installPaper(shell);
   new MutationObserver(schedule).observe(shell,{childList:true,subtree:true,characterData:true});
   const resize=new ResizeObserver(schedule);resize.observe(document.documentElement);window.addEventListener('resize',schedule);window.addEventListener('lake-school-brush-ready',schedule);schedule();
   root.lakeInkTypeReview={rasterFor:el=>rasters.get(el),snapshot:()=>({method:'retained-paper-field-and-glyph-pigment',rendered,cacheEntries:cache.size,painted:document.querySelectorAll('.xp-ink-painted').length,settings:{...root.LAKE_UI_INK}})};
