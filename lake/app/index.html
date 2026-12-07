@@ -51,7 +51,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 -->
-<html lang="zh-CN"><meta charset="utf-8"><script src="presentation.js"></script><meta http-equiv="Content-Security-Policy" content="media-src 'none'"><link rel="icon" href="data:,"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Solomon 知识湖</title><style>
+<html lang="zh-CN"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="media-src 'none'"><link rel="icon" href="data:,"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Solomon 知识湖</title><style>
 *{box-sizing:border-box}body{margin:0;color:#eee8dc;background:#08161c;font:14px system-ui}main{height:100svh;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto}header,footer{display:flex;align-items:center;justify-content:space-between;padding:18px 4vw;gap:12px}select{font:inherit;color:#eee8dc;background:#122229;border:1px solid #84989266;padding:7px;border-radius:4px}header{flex-wrap:wrap;border-bottom:1px solid #81918a40}h1{font:400 22px/1.2 Georgia,SimSun,serif;letter-spacing:.12em;margin:0}header small,footer span{color:#bcc8be}section{display:flex;min-height:0}figure{flex:1;min-width:0;margin:0;position:relative;display:grid;place-items:center}canvas{touch-action:none;cursor:grab;width:100%;height:100%;display:block}img{width:100%;height:100%;object-fit:contain}figcaption{position:absolute;bottom:12px;left:4%;color:#ddd8bd;letter-spacing:.1em}#ref{border-left:1px solid #536568}#ref[hidden]{display:none}button{font:inherit;background:transparent;color:#e6e9df;border:1px solid #84989266;padding:7px 15px;border-radius:4px;cursor:pointer}button[aria-pressed=true]{background:#e4d7ba;color:#203033}nav{display:flex;gap:5px;flex-wrap:wrap}footer{border-top:1px solid #81918a40;flex-wrap:wrap}button:focus-visible{outline:2px solid #e7a059}@media(max-width:700px){header,footer{padding:10px}section:has(#ref:not([hidden])){flex-direction:column}figure{min-height:0}header small{display:none}}
 .grain-controls{display:flex;align-items:center;gap:12px 24px;flex-wrap:wrap;padding:8px 4vw;background:#102027}.grain-controls label{display:flex;align-items:center;gap:7px}.grain-controls input{width:clamp(85px,12vw,170px);accent-color:#cabb93}.grain-controls output{min-width:5ch;font-variant-numeric:tabular-nums}.grain-controls small{color:#ccd3c4}.size-study main{grid-template-rows:auto minmax(0,1fr) auto}.size-study .grain-controls,.size-study header>*:not(h1),.size-study footer button:not(#freeze),.size-study footer span{display:none}.size-study figcaption{font-size:12px;pointer-events:none}.particle-panel{position:fixed;inset:clamp(96px,16vh,150px) 16px auto auto;margin:0;width:330px;max-width:calc(100vw - 24px);max-height:calc(100svh - 170px);padding:0;border:1px solid #81918a70;border-radius:12px;background:#102027f5;color:#eee8dc;box-shadow:0 16px 60px #0009;z-index:20;overflow:auto;scrollbar-width:thin;backdrop-filter:blur(16px);font:14px system-ui}
 .particle-panel:not([open]){display:none}.particle-panel header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:17px 18px;border-bottom:1px solid #81918a40;flex-wrap:nowrap}.particle-panel h2{margin:0;font:400 19px Georgia,SimSun,serif;letter-spacing:.09em}.particle-panel header p{margin:5px 0 0;color:#b8c4b9;font-size:12px}.particle-panel header button{font-size:23px;padding:0;width:32px;height:32px;border:0;color:#cdd6ca}.particle-panel-body{padding:3px 18px 0}.particle-panel fieldset{border:0;margin:0;padding:14px 0 4px;min-width:0}.particle-panel fieldset+fieldset{border-top:1px solid #81918a33;margin-top:10px}.particle-panel legend{font-size:12px;color:#d9cda9;letter-spacing:.08em;padding:10px 0 0}.particle-panel select{width:100%;margin-top:8px;min-height:35px}.particle-style{display:block;margin:1px 0 16px}.particle-range{display:grid;grid-template-columns:1fr auto;gap:9px;margin:0 0 17px}.particle-range output{color:#dbc9a0;font-variant-numeric:tabular-nums}.particle-range input{grid-column:1/-1;width:100%;margin:0;accent-color:#cabb93;cursor:pointer}.particle-panel-actions{border-top:1px solid #81918a33;padding:14px 18px 17px;display:flex;gap:9px;flex-wrap:wrap}.particle-panel-actions button{padding:7px 10px;font-size:12px}.particle-panel-actions span{width:100%;font-size:11px;color:#b6c2b7;min-height:16px}.particle-panel input:focus-visible,.particle-panel select:focus-visible{outline:2px solid #e7a059;outline-offset:4px}@media(max-width:500px){.particle-panel{right:12px;max-height:calc(100svh - 165px);width:310px}}
@@ -81,7 +81,235 @@ SOFTWARE.
 .size-study figcaption{z-index:2;background:#102c37a8;padding:5px 9px;border-radius:4px}
 
 .code-scene-controls{position:absolute;z-index:8;right:18px;top:90px;width:255px;max-width:calc(100vw - 32px);padding:18px 20px;border:1px solid #9daf9560;border-radius:9px;background:#112b33ed;box-shadow:0 12px 40px #001a;backdrop-filter:blur(14px)}.code-scene-controls[hidden]{display:none}.code-scene-controls>label:not(.scene-toggle){display:grid;grid-template-columns:1fr auto;gap:7px;margin:17px 0;font-size:13px}.code-scene-controls input[type=range]{grid-column:1/-1;width:100%;accent-color:#cabb93}.code-scene-controls .scene-toggle{display:inline-flex;align-items:center;font-size:12px;gap:5px;margin:0 8px 14px 0}.code-scene-controls button{font-size:12px;padding:6px 9px;margin:4px 5px 6px 0}.code-scene-controls small{display:block;font-size:11px;color:#b6c6bb;margin-top:9px;line-height:1.6}.code-scene-controls output{color:#d6c8a6}@media(max-width:700px){.code-scene-controls{top:108px;right:8px}}
-.size-study main,.size-study main>section>figure{background:#020611}.size-study main>header{background:#030b16d9;border-color:#a6bcd520}.size-study h1{color:#d7e3ed}.motion-controls button,.motion-controls select,.motion-controls a{border-color:#b8cbd12b;color:#c5d7e4;background:#09142399}.code-scene-controls{background:#07101fef;border-color:#c8dbe533}.code-scene-controls input[type=range]{accent-color:#b6cadb}.code-scene-controls output{color:#c6d9e8}.size-study figcaption{background:#07101bbb;color:#a7bac9}.size-study footer .tail-status{color:#8c9fb4}</style><main><header><h1>游墨 · 丝带鱼</h1><select id="density" aria-label="颗粒预设"><option value="selected">已选基准</option><option value="coarse">更大更疏</option><option value="sparse">大颗粒 · 疏</option><option value="original">原版颗粒</option><option value="custom" disabled>自定义</option></select><button id="detail" aria-pressed="false">看颗粒近景</button><select id="camera" aria-label="观察角度"><option value="pose">姿势视角</option><option value="side">正侧视</option><option value="oblique">斜俯视</option><option value="top">正俯视</option><option value="bottom">正底视</option><option disabled value="free">自由视角</option></select><button id="resetView">重置视角</button><button id="compare" aria-pressed="false">并排对照原画</button></header><div class="grain-controls"><label>材质 <select id="weave"><option value="silk">染色球群</option><option value="grain">矿物颗粒</option></select></label><label>配色 <select id="coat"><option value="mineral">群青朱砂</option><option value="kohaku">红白</option><option value="showa">昭和三色</option><option value="utsuri">白写</option><option value="ogon">山吹黄金</option><option value="thirteen">十三红</option><option value="whitecap">鹤顶白</option><option value="jade">玉兔</option><option value="comet">墨尾草金</option><option value="calico">朱文锦</option><option value="shusui">秋翠</option><option value="ochiba">落叶</option><option value="hariwake">黄白</option><option value="reed">松绿赭金</option></select></label><label>尾形 <select id="tailShape"><option value="veils">原双尾 · 双飘纱</option><option value="triple">三瓣试样</option><option value="double">原两瓣</option></select></label><label>姿势 <select id="posture"><option value="side">侧身舒尾</option><option value="bank">侧倾转弯</option><option value="overhead">俯游展鳍</option><option value="rise">迎面上浮</option></select></label><label>粒子直径 <input id="diameter" type="range" min=".5" max="8" step=".05"><output for="diameter" id="diameterValue"></output></label><label>粒子空隙 <input id="spacing" type="range" min="1" max="12" step=".01"><output for="spacing" id="spacingValue"></output></label><button id="saveGrains">记录粒子参数</button><small id="recordState" role="status"></small></div><section><figure><canvas aria-label="代码绘制的矿物颜料鱼"></canvas><figcaption>代码实时绘制 · 拖动旋转</figcaption></figure><figure id="ref" hidden><img alt="鱼身基准原画"><figcaption>基准原画</figcaption></figure></section><footer><nav><button id="still" aria-pressed="true">静止原形</button><button id="swim" aria-pressed="false">随水游</button><button id="classic" aria-pressed="false">旧版缓游</button><button id="freeze" aria-pressed="false">定格</button><button id="gust" aria-pressed="false">一次侧向水流</button></nav><button id="separate" aria-pressed="false">分看丝带</button><span id="status" aria-live="polite">形体对照</span></footer></main><script src="../demo/catalog.js"></script><script src="runtime/knowledge-fish.js"></script><script src="runtime/school-pigment.js"></script><script src="runtime/domain-schooling.js"></script><script src="runtime/left-portal.js"></script><script src="runtime/ribbon-batch.js"></script><script src="runtime/fish-draw-state.js"></script><script src="runtime/fish-particle-detail.js"></script><script src="runtime/fish-pose.js"></script><script src="runtime/fish-material-layout.js"></script><script src="runtime/fish-material-particles.js"></script><script src="runtime/experience-swim.js"></script><script src="runtime/ink-interface.js"></script><script src="runtime/matter-0.20.0.js"></script><script src="runtime/school-title-planning.js"></script><script src="runtime/fish-title-actions.js"></script><script src="runtime/school-title-intent.js"></script><script src="runtime/school-title-assist.js"></script><script src="runtime/school-title-retoss.js"></script><script src="runtime/school-title-motion.js"></script><script src="runtime/glyph-impact.js"></script><script src="runtime/school-title-visibility.js"></script><script src="runtime/school-labels.js"></script><script src="runtime/fish-relation-ink.js"></script><script src="runtime/fish-knowledge-map.js"></script><script src="runtime/lake-markdown.js"></script><script src="runtime/fish-reader.js"></script><script src="runtime/experience-prototype.js"></script><script src="runtime/lake-space.js"></script><script src="runtime/lake-light.js"></script><script src="runtime/fish-depth.js"></script><script src="runtime/fish-wake.js"></script><script src="runtime/fish-perspective.js"></script><script src="runtime/tower-ink.js"></script><script src="runtime/ink-typography.js"></script><script src="runtime/scenery-fit.js"></script><script src="runtime/clouds.js"></script><script src="runtime/lake-wind.js"></script><script src="runtime/willow-wind.js"></script><script src="runtime/lake-scene.js"></script><script src="runtime/underwater-optics.js"></script>
+.size-study main,.size-study main>section>figure{background:#020611}.size-study main>header{background:#030b16d9;border-color:#a6bcd520}.size-study h1{color:#d7e3ed}.motion-controls button,.motion-controls select,.motion-controls a{border-color:#b8cbd12b;color:#c5d7e4;background:#09142399}.code-scene-controls{background:#07101fef;border-color:#c8dbe533}.code-scene-controls input[type=range]{accent-color:#b6cadb}.code-scene-controls output{color:#c6d9e8}.size-study figcaption{background:#07101bbb;color:#a7bac9}.size-study footer .tail-status{color:#8c9fb4}</style><div id="lake-loader" role="progressbar" aria-label="正在入湖" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div><script>
+/* Water-ink loading ring. The drawing uses a 400 × 180 reference frame. */
+(() => {
+  "use strict";
+
+  const TAU = Math.PI * 2;
+  const clamp = (x, min, max) => Math.max(min, Math.min(max, x));
+
+  function generator(seed) {
+    let state = seed >>> 0;
+    return () => {
+      state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+      return state / 4294967296;
+    };
+  }
+
+  function dot(ctx, x, y, r, color, alpha = 1) {
+    ctx.fillStyle = color;
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, TAU);
+    ctx.fill();
+  }
+
+  function line(ctx, points, color, width, alpha = 1) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    points.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+    ctx.stroke();
+  }
+
+  function glow(ctx, x, y, radius, color, opacity) {
+    const ink = ctx.createRadialGradient(x, y, 0, x, y, radius);
+    ink.addColorStop(0, color);
+    ink.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.globalAlpha = opacity;
+    ctx.fillStyle = ink;
+    ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+  }
+
+  // Fixed bristle pattern from the selected water-ring study.
+  const random = generator(1985634247);
+  // A deposited brush stroke with unequal wet edges and broken parallel fibres.
+  const brushNoise = Array.from({length:165}, () => ({
+    a:random()*TAU, r:(random()-.5)*6, extent:.015+random()*.11, weight:random()
+  }));
+  function ringXY(a, offset=0) {
+    const r=53.5 + .65*Math.sin(3*a-.4)+.75*Math.sin(2*a+.2)+.51*Math.cos(7*a)+offset;
+    return [200+Math.sin(a)*r,90-Math.cos(a)*r];
+  }
+  function ringPath(a,b,offset=0) {
+    const n=Math.max(2,Math.ceil((b-a)*27));
+    return Array.from({length:n},(_,i)=>ringXY(a+(b-a)*i/(n-1),offset));
+  }
+  function pressure(a) {
+    return 2.6+1.5*Math.sin(a*.5)**2 + .8*Math.sin(2.5*a+.4);
+  }
+  function ripple(ctx,p,t) {
+    const end=TAU*p;
+    line(ctx,ringPath(0,TAU),"#9bc6cb",1,.34);
+    line(ctx,ringPath(.17,TAU-.27,4),"#91acb6",.52,.26);
+    line(ctx,ringPath(.52,TAU-.33,-6),"#72a7b3",.65,.23);
+    // Expanding rings show that the water is alive without moving the measured tip.
+    for(let i=0;i<2;i++) {
+      const k=(t*.22+i*.5)%1, offset=-9+10*k;
+      line(ctx,ringPath(.8,TAU-.65,offset),"#78aebc",.62,Math.sin(k*Math.PI)*.17);
+    }
+    if(p>0) {
+      const n=Math.max(2,Math.ceil(end*38)), outline=[];
+      for(let side=0;side<2;side++) for(let i=0;i<n;i++) {
+        const a=end*(side===0?i:n-1-i)/(n-1);
+        outline.push(ringXY(a,(side===0?1:-1)*pressure(a)*.5));
+      }
+      ctx.beginPath();outline.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));
+      ctx.closePath();ctx.fillStyle="#b8dcdd";ctx.globalAlpha=.87;ctx.fill();
+      line(ctx,ringPath(0,end,-.65),"#f0f2df",.85,.88);
+      for(const bristle of brushNoise) {
+        if(bristle.a>=end)continue;
+        line(ctx,ringPath(bristle.a,Math.min(end,bristle.a+bristle.extent),bristle.r),
+          bristle.weight>.35?"#def0ed":"#152d39",.4+.45*bristle.weight,.54);
+      }
+      const [x,y]=ringXY(end);
+      glow(ctx,x,y,9,"#bce4df",.25);
+      dot(ctx,x,y,1.9,"#eef6e7");
+    }
+    const [x,y]=ringXY(0);
+    dot(ctx,x,y,1.35,"#c0b8a6",.8);
+  }
+
+  function draw(canvas, progress, time) {
+    const ctx = canvas.getContext("2d");
+    if (!ctx || !canvas.width || !canvas.height) return;
+    const scale=Math.min(canvas.width/400,canvas.height/180);
+    ctx.save();
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    ctx.setTransform(scale,0,0,scale,(canvas.width-scale*400)/2,(canvas.height-scale*180)/2);
+    ctx.lineCap="round"; ctx.lineJoin="round";
+    ripple(ctx,clamp(Number(progress)||0,0,1),Number(time)||0);
+    ctx.restore();
+  }
+  window.drawLakeLoadingRipple = draw;
+})();
+
+/* Inlined before the first network script so a cold visit can paint immediately. */
+(() => {
+  const host = document.getElementById('lake-loader');
+  const shadow = host.attachShadow({mode: 'open'});
+  shadow.innerHTML = `<style>
+    :host{position:fixed;inset:0;z-index:2147483600;display:grid;place-content:center;
+      background:radial-gradient(ellipse at 50% 46%,#112130 0%,#0b1623 43%,#06101b 100%);
+      color:#c8d7e4;transition:opacity .22s ease-out;text-align:center}
+    :host([data-leaving]){opacity:0;pointer-events:none}
+    canvas{display:block;width:min(75vw,550px);height:clamp(155px,28vh,290px)}
+    output{font:16px/1.4 Georgia,serif;font-variant-numeric:tabular-nums;letter-spacing:.11em}
+    button{justify-self:center;margin-top:14px;color:inherit;border:0;border-bottom:1px solid #687b89;
+      padding:5px 2px;background:none;font:inherit;cursor:pointer}
+    @media(prefers-reduced-motion:reduce){:host{transition:none}}
+  </style><canvas aria-hidden="true"></canvas><output aria-hidden="true">0%</output>
+  <button type="button" hidden>重新入湖</button>`;
+  const canvas = shadow.querySelector('canvas');
+  const number = shadow.querySelector('output');
+  const retry = shadow.querySelector('button');
+  retry.onclick = () => location.reload();
+  function resize() {
+    const box = canvas.getBoundingClientRect();
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    canvas.width = Math.round(box.width * dpr);
+    canvas.height = Math.round(box.height * dpr);
+  }
+  resize();
+  window.addEventListener('resize', resize);
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const start = performance.now();
+  // These files and the two rendered frames are shared by the private and public lakes.
+  const scripts = ['presentation.js','runtime/school-pigment.js','runtime/experience-swim.js',
+    'runtime/matter-0.20.0.js','runtime/fish-knowledge-map.js','runtime/experience-prototype.js',
+    'runtime/lake-scene.js','runtime/lake-water.js'];
+  const scenery = ['tower/tower-ink.png','tower/tower-source.png','tower/manifest.json',
+    'willows/left.png','willows/right.png','willows/manifest.json','clouds/underwash.png',
+    'clouds/far-ink.png','clouds/far-brush.png','clouds/middle-old-ink.png','clouds/near-ink.png',
+    'clouds/near-brush.png','clouds/camera.json'];
+  const weights = new Map([
+    ...scripts.map(path => [new URL(path, location.href).href, 32/scripts.length]),
+    ...scenery.map(path => [new URL('../assets/'+path, location.href).href, 43/scenery.length])
+  ]);
+  let completed = 0;
+  function settled(url) {
+    if (!weights.has(url)) return;
+    completed += weights.get(url);
+    weights.delete(url);
+  }
+  const scriptLoaded = event => { if (event.target.tagName === 'SCRIPT') settled(event.target.src); };
+  document.addEventListener('load', scriptLoaded, true);
+  let observer;
+  if (typeof PerformanceObserver === 'function' && PerformanceObserver.supportedEntryTypes?.includes('resource')) {
+    observer = new PerformanceObserver(list => list.getEntries().forEach(entry => settled(entry.name)));
+    observer.observe({type:'resource',buffered:true});
+  }
+
+  let scene, current = 0, last = start, painted = -1;
+  let request, stopped = false, startupError = false, parsedFrames = 0;
+  function onError(event) {
+    if (event instanceof ErrorEvent || event.target.tagName === 'SCRIPT') startupError = true;
+  }
+  window.addEventListener('error', onError, true);
+  function stop() {
+    stopped = true;
+    cancelAnimationFrame(request);
+    observer?.disconnect();
+    document.removeEventListener('load', scriptLoaded, true);
+    window.removeEventListener('resize', resize);
+    window.removeEventListener('error', onError, true);
+  }
+  function draw(value, time) {
+    const rounded = Math.floor(value);
+    if (rounded !== painted) {
+      host.setAttribute('aria-valuenow', String(rounded));
+      number.textContent = rounded + '%';
+      painted = rounded;
+    }
+    window.drawLakeLoadingRipple(canvas, value / 100, reduced ? 0 : time / 1000);
+  }
+  function finish(now) {
+    stop();
+    draw(100, now - start);
+    host.dataset.leaving = '';
+    host.setAttribute('aria-hidden','true');
+    window.dispatchEvent(new CustomEvent('lake-loader-ready'));
+    if (reduced || now - start < 350) host.remove();
+    else {
+      host.addEventListener('transitionend', () => host.remove(), {once:true});
+      setTimeout(() => host.remove(), 260);
+    }
+  }
+  function frame(now) {
+    if (stopped) return;
+    const fishReady = document.documentElement.dataset.ready === 'yes';
+    scene ||= document.querySelector('.still-lake-surface:not(.lake-tree-reflection)');
+    const status = scene?.dataset.status;
+    if (fishReady && (status === 'ready' || status === 'asset-error' || scene?.dataset.error || (!scene && document.readyState !== 'loading'))) {
+      finish(now);
+      return;
+    }
+    const message = document.getElementById('status')?.textContent || '';
+    if (document.readyState !== 'loading') parsedFrames++;
+    if (!fishReady && parsedFrames > 1 && (message.includes('未启用 WebGL') || startupError)) {
+      stop();
+      host.removeAttribute('aria-valuenow');
+      host.removeAttribute('role');
+      number.removeAttribute('aria-hidden');
+      number.textContent = message.includes('未启用 WebGL') ? message : '湖面未能载入';
+      retry.hidden = false;
+      return;
+    }
+    const target = completed + (fishReady ? 16 : 0) + (scene ? 5 : 0);
+    const step = reduced ? 1 : 1 - Math.exp(-Math.max(0,now-last)/105);
+    current += (target-current)*step;
+    draw(current, now-start);
+    last = now;
+    request = requestAnimationFrame(frame);
+  }
+  draw(0, 0);
+  request = requestAnimationFrame(frame);
+})();
+
+</script><script src="presentation.js"></script><main><header><h1>游墨 · 丝带鱼</h1><select id="density" aria-label="颗粒预设"><option value="selected">已选基准</option><option value="coarse">更大更疏</option><option value="sparse">大颗粒 · 疏</option><option value="original">原版颗粒</option><option value="custom" disabled>自定义</option></select><button id="detail" aria-pressed="false">看颗粒近景</button><select id="camera" aria-label="观察角度"><option value="pose">姿势视角</option><option value="side">正侧视</option><option value="oblique">斜俯视</option><option value="top">正俯视</option><option value="bottom">正底视</option><option disabled value="free">自由视角</option></select><button id="resetView">重置视角</button><button id="compare" aria-pressed="false">并排对照原画</button></header><div class="grain-controls"><label>材质 <select id="weave"><option value="silk">染色球群</option><option value="grain">矿物颗粒</option></select></label><label>配色 <select id="coat"><option value="mineral">群青朱砂</option><option value="kohaku">红白</option><option value="showa">昭和三色</option><option value="utsuri">白写</option><option value="ogon">山吹黄金</option><option value="thirteen">十三红</option><option value="whitecap">鹤顶白</option><option value="jade">玉兔</option><option value="comet">墨尾草金</option><option value="calico">朱文锦</option><option value="shusui">秋翠</option><option value="ochiba">落叶</option><option value="hariwake">黄白</option><option value="reed">松绿赭金</option></select></label><label>尾形 <select id="tailShape"><option value="veils">原双尾 · 双飘纱</option><option value="triple">三瓣试样</option><option value="double">原两瓣</option></select></label><label>姿势 <select id="posture"><option value="side">侧身舒尾</option><option value="bank">侧倾转弯</option><option value="overhead">俯游展鳍</option><option value="rise">迎面上浮</option></select></label><label>粒子直径 <input id="diameter" type="range" min=".5" max="8" step=".05"><output for="diameter" id="diameterValue"></output></label><label>粒子空隙 <input id="spacing" type="range" min="1" max="12" step=".01"><output for="spacing" id="spacingValue"></output></label><button id="saveGrains">记录粒子参数</button><small id="recordState" role="status"></small></div><section><figure><canvas aria-label="代码绘制的矿物颜料鱼"></canvas><figcaption>代码实时绘制 · 拖动旋转</figcaption></figure><figure id="ref" hidden><img alt="鱼身基准原画"><figcaption>基准原画</figcaption></figure></section><footer><nav><button id="still" aria-pressed="true">静止原形</button><button id="swim" aria-pressed="false">随水游</button><button id="classic" aria-pressed="false">旧版缓游</button><button id="freeze" aria-pressed="false">定格</button><button id="gust" aria-pressed="false">一次侧向水流</button></nav><button id="separate" aria-pressed="false">分看丝带</button><span id="status" aria-live="polite">形体对照</span></footer></main><script src="../demo/catalog.js"></script><script src="runtime/knowledge-fish.js"></script><script src="runtime/school-pigment.js"></script><script src="runtime/domain-schooling.js"></script><script src="runtime/left-portal.js"></script><script src="runtime/ribbon-batch.js"></script><script src="runtime/fish-draw-state.js"></script><script src="runtime/fish-particle-detail.js"></script><script src="runtime/fish-pose.js"></script><script src="runtime/fish-material-layout.js"></script><script src="runtime/fish-material-particles.js"></script><script src="runtime/experience-swim.js"></script><script src="runtime/ink-interface.js"></script><script src="runtime/matter-0.20.0.js"></script><script src="runtime/school-title-planning.js"></script><script src="runtime/fish-title-actions.js"></script><script src="runtime/school-title-intent.js"></script><script src="runtime/school-title-assist.js"></script><script src="runtime/school-title-retoss.js"></script><script src="runtime/school-title-motion.js"></script><script src="runtime/glyph-impact.js"></script><script src="runtime/school-title-visibility.js"></script><script src="runtime/school-labels.js"></script><script src="runtime/fish-relation-ink.js"></script><script src="runtime/fish-knowledge-map.js"></script><script src="runtime/lake-markdown.js"></script><script src="runtime/fish-reader.js"></script><script src="runtime/experience-prototype.js"></script><script src="runtime/lake-space.js"></script><script src="runtime/lake-light.js"></script><script src="runtime/fish-depth.js"></script><script src="runtime/fish-wake.js"></script><script src="runtime/fish-perspective.js"></script><script src="runtime/tower-ink.js"></script><script src="runtime/ink-typography.js"></script><script src="runtime/scenery-fit.js"></script><script src="runtime/clouds.js"></script><script src="runtime/lake-wind.js"></script><script src="runtime/willow-wind.js"></script><script src="runtime/lake-scene.js"></script><script src="runtime/underwater-optics.js"></script>
 <script src="runtime/submerged-ink-layer.js"></script><script src="runtime/lake-water.js"></script><script>
 /* Adapted from {Shan, Shui}* by Lingdong Huang, Copyright (c) 2018.
  * MIT license: shan-shui-LICENSE.txt (distributed beside this module).
