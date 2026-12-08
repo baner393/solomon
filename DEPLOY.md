@@ -66,9 +66,10 @@ sudo add-apt-repository -y ppa:deadsnakes/ppa && sudo apt install -y python3.13 
 |---|---|---|
 | **A. 核心 CLI** | `pip install -e .` + `.env` 配 LLM 端点 → `solomon ingest/ask`（见 [README 快速开始](README.md)） | 只要个人知识库 + 命令行问答 |
 | **B. 核心 + 聊天网关** | 路线 A 之上加 hermes 网关：QQ/飞书/微信 @ 机器人、确定性路由、会话续接、图文回复、学习路线自动沉淀、vault 自动备份（本文档 §3 起） | 要在聊天软件里用机器人 |
+| **知识湖本机运行（只读）** | [启动本机只读版](lake/local-runtime/README.md)，需要兼容的 Solomon 核心与已配置主题目录的 Vault，默认仅监听本机 | 在知识湖中查阅自己的资料，不发布到公网 |
 | **知识湖网页展示（独立部署）** | 使用 `main` 分支的 `lake/` 单独预览或托管，见[知识湖部署说明](https://github.com/baner393/solomon/blob/main/lake/README.md) | 想在浏览器里展示示例资料或自己整理的资料 |
 
-路线 A 和 B 都不会启动知识湖。知识湖默认使用示例资料，不会自动读取 Obsidian Vault。
+路线 A 和 B 都不会启动知识湖。静态演示不会自动读取 Obsidian Vault；只有主动启动本机只读版并指定 Vault 后，才会读取你的资料。
 
 路线 B 已含路线 A 的全部能力。**不要试图用裸装 hermes 拼装路线 B**——路由/续接/发图功能
 在锁定版本 + 补丁里（§4.1），版本不对整条链路残缺。

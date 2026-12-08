@@ -1,0 +1,30 @@
+/* Extends the existing Garden-derived school without replacing its planar
+ * burst/coast steering. Fixed-step vertical motion; predictive body encounters
+ * reserve one upper/lower passage and release it with hysteresis. */
+(function(root){'use strict';
+ const space=typeof module!=='undefined'&&module.exports?require('./lake-space.js'):root.FishLakeSpace;
+ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),hash=id=>{const x=Math.sin((id+1)*127.1)*43758.5453;return x-Math.floor(x)};
+ function createFishDepthController(options={}){
+  const settings={enabled:true,avoid:true,distribution:'natural'},encounters=new Map();let events=0,time=0,activeCount=0;
+  const geometry=(f,aspect)=>options.body?options.body(f,aspect):space.body(f,aspect);
+  function initialize(fish,aspect,t=0){for(const f of fish){if(Number.isFinite(f.depth))continue;const body=geometry(f,aspect),base=Number.isFinite(f.schoolDepthPreference)?f.schoolDepthPreference:.65+hash(f.id)*1.55;f.depth=base;f.depthVelocity=0;f.depthHome=base;f.depthHalfHeight=body.halfHeight;f.depthMin=body.halfHeight+.08;f.depthPitch=0;f.depthAvoiding=false;f.depthAvoidRole=null;f.position3D={x:body.x,y:-base,z:body.z};f.depthBody=body;}time=t;}
+  function home(f,t){const wave=.23*Math.sin(t*.105+f.id*1.77)+.13*Math.sin(t*.057+f.id*.83);let d=(Number.isFinite(f.schoolDepthPreference)?f.schoolDepthPreference:f.depthHome)+wave;if(settings.distribution==='surface')d=f.depthMin+.15+.18*(.5+.5*Math.sin(t*.08+f.id));if(settings.distribution==='deep')d=2.6+.35*Math.sin(t*.075+f.id);return clamp(d-(f.height||0)*9,f.depthMin,3.5)}
+  function radius(b,nx,nz){return 1/Math.sqrt(((nx*b.tx+nz*b.tz)/b.halfLength)**2+((-nx*b.tz+nz*b.tx)/b.halfWidth)**2)}
+  function threat(a,b){const A=a.depthBody,B=b.depthBody,dx=B.x-A.x,dz=B.z-A.z,dvX=B.vx-A.vx,dvZ=B.vz-A.vz,vv=dvX*dvX+dvZ*dvZ,dot=dx*dvX+dz*dvZ,distance=Math.hypot(dx,dz);const closest=vv>1e-8?clamp(-dot/vv,0,1.25):0,px=dx+dvX*closest,pz=dz+dvZ*closest,near=Math.hypot(px,pz),nx=near>1e-6?px/near:(distance>1e-6?dx/distance:1),nz=near>1e-6?pz/near:(distance>1e-6?dz/distance:0),contact=radius(A,nx,nz)+radius(B,nx,nz)+.10,clearance=A.halfHeight+B.halfHeight+.14;
+   const currentN=distance>1e-6?[dx/distance,dz/distance]:[1,0],currentContact=radius(A,...currentN)+radius(B,...currentN)+.08;
+   const verticalNow=Math.abs(a.depth-b.depth),verticalPredicted=Math.abs(a.depth-b.depth+(a.depthVelocity-b.depthVelocity)*closest),overlap=distance<currentContact*.96&&verticalNow<clearance;
+   return{risk:(dot<-.015&&closest<=1.25&&near<contact&&Math.min(verticalNow,verticalPredicted)<clearance)||overlap,closest,distance,currentContact,near,contact,clearance,closing:dot<0};}
+  function choose(a,b,risk){const choices=[];for(const [f,other]of [[a,b],[b,a]])for(const sign of [-1,1]){const target=other.depth+sign*(risk.clearance+.12);if(target<f.depthMin||target>3.85)continue;const travel=Math.abs(target-f.depth),speed=[.68,.85,1.05][f.tier],cost=travel/speed+(2-f.tier)*.04;choices.push({id:f.id,other:other.id,sign,cost});}choices.sort((a,b)=>a.cost-b.cost||a.id-b.id||a.sign-b.sign);return choices[0];}
+  function step(fish,dt,t,aspect){initialize(fish,aspect,t);time=t;const byId=new Map(fish.map(f=>[f.id,f]));for(const f of fish){f.depthBody=geometry(f,aspect);f.depthHalfHeight=f.depthBody.halfHeight;f.depthMin=f.depthHalfHeight+.08;f.depthTarget=home(f,t);f.depthAvoiding=false;f.depthAvoidRole=null;}
+   if(settings.enabled&&settings.avoid){for(let i=0;i<fish.length;i++)for(let j=i+1;j<fish.length;j++){const a=fish[i],b=fish[j],key=[a.id,b.id].sort((a,b)=>a-b).join(':'),risk=threat(a,b);let e=encounters.get(key);if(!e&&risk.risk){const choice=choose(a,b,risk);if(choice){e={...choice,start:t,lastRisk:t,clearance:risk.clearance};encounters.set(key,e);events++;}}if(e){if(risk.risk)e.lastRisk=t;e.clearance=risk.clearance;const separated=risk.distance>risk.currentContact*1.8||(!risk.closing&&risk.distance>risk.currentContact*1.1);if((separated&&t-e.lastRisk>.8&&t-e.start>1.2)||t-e.start>9){encounters.delete(key);continue;}}}
+    for(const e of encounters.values()){const f=byId.get(e.id),o=byId.get(e.other);if(!f||!o)continue;const target=clamp(o.depth+e.sign*(e.clearance+.12),f.depthMin,3.85);if(!f.depthAvoiding||Math.abs(target-f.depth)>Math.abs(f.depthTarget-f.depth)){f.depthTarget=target;f.depthAvoiding=true;f.depthAvoidRole=e.sign<0?'above':'below';}}
+   }else encounters.clear();
+   activeCount=encounters.size;
+   for(const f of fish){if(!settings.enabled){f.depth=space.referenceDepth;f.depthVelocity=0;f.depthPitch=0;f.depthAvoiding=false;}else{const response=f.depthAvoiding?3.4:f.actionDrive>.05?2.4:1.25,maxV=f.depthAvoiding?[.85,1.05,1.3][f.tier]:f.actionDrive>.05?.65:.22,acc=clamp(response*response*(f.depthTarget-f.depth)-2*response*f.depthVelocity,-2.8,2.8);f.depthVelocity=clamp(f.depthVelocity+acc*dt,-maxV,maxV);f.depth=clamp(f.depth+f.depthVelocity*dt,f.depthMin,3.85);if((f.depth===f.depthMin&&f.depthVelocity<0)||(f.depth===3.85&&f.depthVelocity>0))f.depthVelocity=0;const pitch=clamp(Math.atan2(-f.depthVelocity,Math.max(.4,Math.hypot(f.depthBody.vx,f.depthBody.vz))),-.27,.27);f.depthPitch+=(pitch-f.depthPitch)*(1-Math.exp(-5*dt));}
+    f.position3D={x:f.depthBody.x,y:-f.depth,z:f.depthBody.z};}
+  }
+  function horizontalWeight(a,b){if(!settings.enabled||!Number.isFinite(a.depth)||!Number.isFinite(b.depth))return 1;const clearance=(a.depthHalfHeight||.3)+(b.depthHalfHeight||.3)+.14;return clamp(1-(Math.abs(a.depth-b.depth)-clearance*.75)/(clearance*.45),0,1)}
+  return{settings,initialize,step,threat,horizontalWeight,forget:id=>{for(const [key,e]of encounters)if(e.id===id||e.other===id)encounters.delete(key);},snapshot:fish=>({time,events,active:activeCount,settings:{...settings},fish:fish.map(f=>({id:f.id,depth:f.depth,target:f.depthTarget,min:f.depthMin,velocity:f.depthVelocity,position:f.position3D,avoiding:f.depthAvoiding,role:f.depthAvoidRole,pitch:f.depthPitch}))})};
+ }
+ const api={createFishDepthController};if(typeof module!=='undefined'&&module.exports)module.exports=api;else Object.assign(root,api);
+})(globalThis);

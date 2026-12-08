@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>鱼纹试色 · 知识湖</title><link rel="stylesheet" href="runtime/pigment-studio.css">
+<main>
+<header><a id="back" href="index.html?prototype=experience&amp;variant=B">‹ 返回知识湖</a><h1>鱼纹试色</h1></header>
+<div class="workspace"><section class="water" aria-label="实景鱼体预览">
+<iframe title="单鱼试色预览" src="index.html?prototype=experience&amp;study=pigments&amp;close=1&amp;fish=0&amp;lakeView=side&amp;colors=mixed"></iframe>
+<div class="caption"><h2 id="current">正在入水…</h2><span id="current-color" aria-live="polite"></span><button id="angle" type="button">看鱼背</button></div>
+<div class="preview-controls">
+<fieldset><legend>景别</legend><label><input type="radio" name="distance" value="near" checked><span>近景</span></label><label><input type="radio" name="distance" value="far"><span>远景</span></label></fieldset>
+<fieldset><legend>体型</legend><label><input type="radio" name="size" value="large" checked><span>大鱼</span></label><label><input type="radio" name="size" value="medium"><span>中鱼</span></label><label><input type="radio" name="size" value="small"><span>小鱼</span></label></fieldset>
+</div>
+</section><aside><h2 id="ink-heading">鱼身用色</h2><div id="swatches" class="swatches"></div>
+<label class="custom">自选颜色 <input id="picker" type="color" value="#ef2a20"></label>
+<button id="original" type="button">看原色</button>
+</aside></div>
+<section class="gallery"><h2>全部花式 <small id="red-key" hidden>红系优选</small></h2><div id="patterns"></div></section>
+</main><script src="runtime/pigment-studio.js"></script></html>
