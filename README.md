@@ -2,7 +2,7 @@
 
 [![水面下的粒子鱼群，每群鱼代表一个知识领域。点击打开 Solomon 知识湖。](docs/media/lake-overview.webp)](https://baner393.github.io/solomon/)
 
-**[进入知识湖](https://baner393.github.io/solomon/)**
+**[在线体验知识湖（示例资料）](https://baner393.github.io/solomon/)** · **[安装 Solomon 核心](#快速开始)**
 
 这座湖装着 Solomon 自己的故事。每群鱼是一个领域，每条鱼是一个专题。点一条鱼，它会游到你面前。鱼身上的亮点各是一份资料，细线连着相互引用的资料。点亮点就能读正文。有多个版本时，可以把提炼和原文并排看。推荐在电脑浏览器中体验。
 
@@ -13,6 +13,8 @@
 ![从一条视频开始，资料提炼版与流程图](docs/media/reading.png)
 
 点开一份资料，阅读提炼版，也可以展开版本对照。
+
+知识湖是 Solomon 可独立部署的可视化前端。在线版使用示例资料；安装 Solomon 核心不会自动启动知识湖，也不会把你的 Obsidian 库同步到网页。想在本地预览或用自己的资料做展示，见[知识湖部署说明](lake/README.md)。
 
 ## Solomon 能做什么
 
