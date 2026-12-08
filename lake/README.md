@@ -17,6 +17,10 @@ python3 -m http.server 8000 --directory lake
 
 选出要展示的资料，参照 [示例数据结构](content/knowledge.json) 修改 `lake/content/knowledge.json`，然后重新运行上面的编译命令并刷新网页。知识湖不会自动读取或同步你的 Obsidian Vault。如果要把网页部署到公网，只放可以公开的资料和图片。
 
+## 本机只读查阅
+
+如果想直接查阅自己的 Solomon Vault，而不是挑选要公开展示的资料，请看[本机运行说明](local-runtime/README.md)。需要兼容的 Solomon 核心和已配置的主题目录；默认仅在本机提供服务，不会把 Vault 上传到演示站。
+
 向 `main` 提交 `lake/` 的改动后，[发布工作流](../.github/workflows/knowledge-lake.yml) 会重新生成演示资料并部署。更新首页的功能介绍时，请核对相应功能所在的公开分支。
 
 [第三方素材与许可](notices/README.md)
