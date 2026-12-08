@@ -1,10 +1,18 @@
 # Solomon 知识湖
 
-[![水面下的粒子鱼群，每群鱼代表一个知识领域。点击打开 Solomon 知识湖。](docs/media/knowledge-lake.jpg)](https://baner393.github.io/solomon/)
+[![水面下的粒子鱼群，每群鱼代表一个知识领域。点击打开 Solomon 知识湖。](docs/media/lake-overview.webp)](https://baner393.github.io/solomon/)
 
 **[进入知识湖](https://baner393.github.io/solomon/)**
 
 这座湖装着 Solomon 自己的故事。每群鱼是一个领域，每条鱼是一个专题。点一条鱼，它会游到你面前。鱼身上的亮点各是一份资料，细线连着相互引用的资料。点亮点就能读正文。有多个版本时，可以把提炼和原文并排看。推荐在电脑浏览器中体验。
+
+![专题鱼与资料关系图](docs/media/topic-fish.png)
+
+一条鱼是一个专题，鱼身上的亮点是彼此关联的资料。
+
+![从一条视频开始，资料提炼版与流程图](docs/media/reading.png)
+
+点开一份资料，阅读提炼版，也可以展开版本对照。
 
 ## Solomon 能做什么
 
