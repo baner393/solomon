@@ -1,5 +1,8 @@
 # Solomon 知识湖
 
+简体中文 · [English](README.en.md)
+
+
 [![水面下的粒子鱼群，每群鱼代表一个知识领域。点击打开 Solomon 知识湖。](docs/media/lake-overview.webp)](https://baner393.github.io/solomon/)
 
 **[在线体验知识湖（示例资料）](https://baner393.github.io/solomon/)** · **[安装 Solomon 核心](#快速开始)**
